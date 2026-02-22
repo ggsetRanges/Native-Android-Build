@@ -13,20 +13,20 @@ function NativeTabLayout() {
   return (
     <NativeTabs>
       <NativeTabs.Trigger name="index">
-        <Icon sf={{ default: "display", selected: "display" }} />
-        <Label>Dashboard</Label>
+        <Icon sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }} />
+        <Label>Apps</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="media">
-        <Icon sf={{ default: "film.stack", selected: "film.stack.fill" }} />
-        <Label>Media</Label>
+      <NativeTabs.Trigger name="install">
+        <Icon sf={{ default: "arrow.down.circle", selected: "arrow.down.circle.fill" }} />
+        <Label>Install</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="sensors">
-        <Icon sf={{ default: "gyroscope", selected: "gyroscope" }} />
-        <Label>Sensors</Label>
+      <NativeTabs.Trigger name="processes">
+        <Icon sf={{ default: "cpu", selected: "cpu.fill" }} />
+        <Label>Processes</Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="settings">
-        <Icon sf={{ default: "slider.horizontal.3", selected: "slider.horizontal.3" }} />
-        <Label>Config</Label>
+      <NativeTabs.Trigger name="container">
+        <Icon sf={{ default: "shippingbox", selected: "shippingbox.fill" }} />
+        <Label>Container</Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );
@@ -66,36 +66,36 @@ function ClassicTabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Dashboard",
+          title: "Apps",
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="grid-outline" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="media"
+        name="install"
         options={{
-          title: "Media",
+          title: "Install",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="film-outline" size={size} color={color} />
+            <Ionicons name="download-outline" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="sensors"
+        name="processes"
         options={{
-          title: "Sensors",
+          title: "Processes",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="cellular-outline" size={size} color={color} />
+            <Ionicons name="pulse-outline" size={size} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="settings"
+        name="container"
         options={{
-          title: "Config",
+          title: "Container",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="options-outline" size={size} color={color} />
+            <Ionicons name="cube-outline" size={size} color={color} />
           ),
         }}
       />

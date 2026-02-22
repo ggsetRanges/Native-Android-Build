@@ -1,236 +1,242 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-export interface MediaItem {
+export type AppStatus = "installed" | "running" | "suspended" | "installing" | "failed";
+
+export interface SandboxedApp {
   id: string;
-  name: string;
-  type: "video" | "photo";
-  uri: string;
-  duration?: number;
-  injecting: boolean;
+  packageName: string;
+  label: string;
+  versionName: string;
+  versionCode: number;
+  apkPath: string;
+  apkSizeMb: number;
+  status: AppStatus;
+  installedAt: number;
+  lastLaunched?: number;
+  permissions: string[];
+  targetSdk: number;
+  minSdk: number;
+  cpuUsage?: number;
+  memoryMb?: number;
+  pid?: number;
+  color: string;
 }
 
-export interface DeviceProfile {
+export interface InstallJob {
   id: string;
-  name: string;
-  model: string;
-  manufacturer: string;
+  fileName: string;
+  progress: number;
+  stage: "parsing" | "extracting" | "linking" | "dexopt" | "done" | "failed";
+  error?: string;
+}
+
+export interface ContainerConfig {
   androidVersion: string;
-  sdk: string;
-  fingerprint: string;
-}
-
-export interface SensorConfig {
-  spoofAccel: boolean;
-  accelX: number;
-  accelY: number;
-  accelZ: number;
-  spoofGyro: boolean;
-  gyroX: number;
-  gyroY: number;
-  gyroZ: number;
-  spoofBuild: boolean;
-  spoofProcFs: boolean;
-}
-
-export interface VMSettings {
-  interceptCamera1: boolean;
-  interceptCamera2: boolean;
-  interceptCameraX: boolean;
-  injectAudio: boolean;
-  microGEnabled: boolean;
-  hardwareAccel: boolean;
-  softwareYUVFallback: boolean;
+  sdk: number;
+  cpuCores: number;
+  memoryLimitMb: number;
+  storageQuotaMb: number;
+  isolateNetwork: boolean;
+  fakeGps: boolean;
+  interceptCamera: boolean;
+  rootEmulation: boolean;
+  xposedFramework: boolean;
+  customUseragent: boolean;
+  useragent: string;
 }
 
 interface VMContextValue {
-  isRunning: boolean;
-  setIsRunning: (v: boolean) => void;
-  sessionDuration: number;
-  mediaItems: MediaItem[];
-  addMediaItem: (item: MediaItem) => void;
-  removeMediaItem: (id: string) => void;
-  setInjecting: (id: string, injecting: boolean) => void;
-  activeMediaId: string | null;
-  profiles: DeviceProfile[];
-  activeProfileId: string | null;
-  setActiveProfileId: (id: string) => void;
-  sensorConfig: SensorConfig;
-  setSensorConfig: (cfg: SensorConfig) => void;
-  vmSettings: VMSettings;
-  setVMSettings: (s: VMSettings) => void;
-  framesInjected: number;
-  droppedFrames: number;
+  containerRunning: boolean;
+  setContainerRunning: (v: boolean) => void;
+  apps: SandboxedApp[];
+  addApp: (app: SandboxedApp) => void;
+  removeApp: (id: string) => void;
+  launchApp: (id: string) => void;
+  stopApp: (id: string) => void;
+  installJob: InstallJob | null;
+  setInstallJob: (job: InstallJob | null) => void;
+  containerConfig: ContainerConfig;
+  setContainerConfig: (cfg: ContainerConfig) => void;
+  totalStorageUsedMb: number;
+  runningApps: SandboxedApp[];
+  cpuTotal: number;
+  memTotal: number;
 }
 
 const VMContext = createContext<VMContextValue | null>(null);
 
-const DEFAULT_PROFILES: DeviceProfile[] = [
+const DEMO_APPS: SandboxedApp[] = [
   {
-    id: "pixel7",
-    name: "Pixel 7 Pro",
-    model: "Pixel 7 Pro",
-    manufacturer: "Google",
-    androidVersion: "14",
-    sdk: "34",
-    fingerprint: "google/cheetah/cheetah:14/UD1A.231105.004/11010452:user/release-keys",
+    id: "whatsapp",
+    packageName: "com.whatsapp",
+    label: "WhatsApp",
+    versionName: "2.24.1.76",
+    versionCode: 241076,
+    apkPath: "/sdcard/Download/whatsapp.apk",
+    apkSizeMb: 61.4,
+    status: "installed",
+    installedAt: Date.now() - 86400000 * 3,
+    permissions: ["CAMERA", "MICROPHONE", "CONTACTS", "STORAGE", "NOTIFICATIONS"],
+    targetSdk: 33,
+    minSdk: 21,
+    color: "#25D366",
   },
   {
-    id: "s23ultra",
-    name: "Galaxy S23 Ultra",
-    model: "SM-S918B",
-    manufacturer: "Samsung",
-    androidVersion: "13",
-    sdk: "33",
-    fingerprint: "samsung/b0q/b0q:13/TP1A.220624.014/S918BXXU3BWKE:user/release-keys",
+    id: "instagram",
+    packageName: "com.instagram.android",
+    label: "Instagram",
+    versionName: "320.0.0.35.70",
+    versionCode: 531044849,
+    apkPath: "/sdcard/Download/instagram.apk",
+    apkSizeMb: 78.2,
+    status: "installed",
+    installedAt: Date.now() - 86400000 * 1,
+    permissions: ["CAMERA", "MICROPHONE", "STORAGE", "LOCATION"],
+    targetSdk: 34,
+    minSdk: 23,
+    color: "#E1306C",
   },
   {
-    id: "op12",
-    name: "OnePlus 12",
-    model: "CPH2583",
-    manufacturer: "OnePlus",
-    androidVersion: "14",
-    sdk: "34",
-    fingerprint: "OnePlus/CPH2583/OP593AL1:14/UKQ1.230924.001/T.22e9e8b_84:user/release-keys",
-  },
-  {
-    id: "a54",
-    name: "Galaxy A54",
-    model: "SM-A546B",
-    manufacturer: "Samsung",
-    androidVersion: "14",
-    sdk: "34",
-    fingerprint: "samsung/a54xnsxx/a54x:14/UP1A.231005.007/A546BXXS5DXL1:user/release-keys",
+    id: "telegram",
+    packageName: "org.telegram.messenger",
+    label: "Telegram",
+    versionName: "10.11.1",
+    versionCode: 4499,
+    apkPath: "/sdcard/Download/telegram.apk",
+    apkSizeMb: 49.7,
+    status: "installed",
+    installedAt: Date.now() - 86400000 * 5,
+    permissions: ["CAMERA", "MICROPHONE", "CONTACTS", "STORAGE"],
+    targetSdk: 34,
+    minSdk: 21,
+    color: "#0088CC",
   },
 ];
 
-const DEFAULT_SENSOR: SensorConfig = {
-  spoofAccel: false,
-  accelX: 0.08,
-  accelY: 9.78,
-  accelZ: 0.12,
-  spoofGyro: false,
-  gyroX: 0.001,
-  gyroY: -0.002,
-  gyroZ: 0.0,
-  spoofBuild: false,
-  spoofProcFs: false,
-};
-
-const DEFAULT_SETTINGS: VMSettings = {
-  interceptCamera1: true,
-  interceptCamera2: true,
-  interceptCameraX: true,
-  injectAudio: false,
-  microGEnabled: false,
-  hardwareAccel: true,
-  softwareYUVFallback: true,
+const DEFAULT_CONFIG: ContainerConfig = {
+  androidVersion: "14",
+  sdk: 34,
+  cpuCores: 2,
+  memoryLimitMb: 1024,
+  storageQuotaMb: 4096,
+  isolateNetwork: false,
+  fakeGps: false,
+  interceptCamera: false,
+  rootEmulation: false,
+  xposedFramework: false,
+  customUseragent: false,
+  useragent: "Dalvik/2.1.0 (Linux; U; Android 14; Pixel 7 Build/UP1A.231105.003)",
 };
 
 export function VMProvider({ children }: { children: ReactNode }) {
-  const [isRunning, setIsRunningState] = useState(false);
-  const [sessionDuration, setSessionDuration] = useState(0);
-  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
-  const [activeMediaId, setActiveMediaId] = useState<string | null>(null);
-  const [activeProfileId, setActiveProfileIdState] = useState<string | null>("pixel7");
-  const [sensorConfig, setSensorConfigState] = useState<SensorConfig>(DEFAULT_SENSOR);
-  const [vmSettings, setVMSettingsState] = useState<VMSettings>(DEFAULT_SETTINGS);
-  const [framesInjected, setFramesInjected] = useState(0);
-  const [droppedFrames, setDroppedFrames] = useState(0);
+  const [containerRunning, setContainerRunningState] = useState(false);
+  const [apps, setApps] = useState<SandboxedApp[]>(DEMO_APPS);
+  const [installJob, setInstallJobState] = useState<InstallJob | null>(null);
+  const [containerConfig, setContainerConfigState] = useState<ContainerConfig>(DEFAULT_CONFIG);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    AsyncStorage.getItem("vm_sensor_config").then((v) => {
-      if (v) setSensorConfigState(JSON.parse(v));
+    AsyncStorage.getItem("vc_apps").then((v) => {
+      if (v) {
+        try { setApps(JSON.parse(v)); } catch {}
+      }
     });
-    AsyncStorage.getItem("vm_settings").then((v) => {
-      if (v) setVMSettingsState(JSON.parse(v));
+    AsyncStorage.getItem("vc_config").then((v) => {
+      if (v) {
+        try { setContainerConfigState(JSON.parse(v)); } catch {}
+      }
     });
-    AsyncStorage.getItem("vm_active_profile").then((v) => {
-      if (v) setActiveProfileIdState(v);
-    });
-    AsyncStorage.getItem("vm_media_items").then((v) => {
-      if (v) setMediaItems(JSON.parse(v));
+    AsyncStorage.getItem("vc_running").then((v) => {
+      if (v === "true") setContainerRunningState(true);
     });
   }, []);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
-    if (isRunning) {
-      interval = setInterval(() => {
-        setSessionDuration((d) => d + 1);
-        setFramesInjected((f) => f + 30 + Math.floor(Math.random() * 3));
-        if (Math.random() < 0.05) setDroppedFrames((d) => d + 1);
-      }, 1000);
-    } else {
-      setSessionDuration(0);
-      setFramesInjected(0);
-      setDroppedFrames(0);
+    if (containerRunning) {
+      interval = setInterval(() => setTick((t) => t + 1), 2000);
     }
     return () => clearInterval(interval);
-  }, [isRunning]);
+  }, [containerRunning]);
 
-  const setIsRunning = (v: boolean) => setIsRunningState(v);
-
-  const addMediaItem = (item: MediaItem) => {
-    setMediaItems((prev) => {
-      const next = [...prev, item];
-      AsyncStorage.setItem("vm_media_items", JSON.stringify(next));
-      return next;
-    });
+  const setContainerRunning = (v: boolean) => {
+    setContainerRunningState(v);
+    AsyncStorage.setItem("vc_running", String(v));
+    if (!v) {
+      setApps((prev) =>
+        prev.map((a) => (a.status === "running" ? { ...a, status: "suspended", cpuUsage: undefined, memoryMb: undefined, pid: undefined } : a))
+      );
+    }
   };
 
-  const removeMediaItem = (id: string) => {
-    setMediaItems((prev) => {
-      const next = prev.filter((i) => i.id !== id);
-      AsyncStorage.setItem("vm_media_items", JSON.stringify(next));
-      return next;
-    });
-    if (activeMediaId === id) setActiveMediaId(null);
+  const saveApps = (next: SandboxedApp[]) => {
+    setApps(next);
+    AsyncStorage.setItem("vc_apps", JSON.stringify(next));
   };
 
-  const setInjecting = (id: string, injecting: boolean) => {
-    setMediaItems((prev) => {
-      const next = prev.map((i) => ({ ...i, injecting: i.id === id ? injecting : false }));
-      AsyncStorage.setItem("vm_media_items", JSON.stringify(next));
-      return next;
-    });
-    setActiveMediaId(injecting ? id : null);
+  const addApp = (app: SandboxedApp) => {
+    saveApps([...apps, app]);
   };
 
-  const setActiveProfileId = (id: string) => {
-    setActiveProfileIdState(id);
-    AsyncStorage.setItem("vm_active_profile", id);
+  const removeApp = (id: string) => {
+    saveApps(apps.filter((a) => a.id !== id));
   };
 
-  const setSensorConfig = (cfg: SensorConfig) => {
-    setSensorConfigState(cfg);
-    AsyncStorage.setItem("vm_sensor_config", JSON.stringify(cfg));
+  const launchApp = (id: string) => {
+    if (!containerRunning) return;
+    const pid = 1000 + Math.floor(Math.random() * 8000);
+    saveApps(
+      apps.map((a) =>
+        a.id === id
+          ? { ...a, status: "running", lastLaunched: Date.now(), pid, cpuUsage: Math.random() * 8 + 1, memoryMb: 80 + Math.floor(Math.random() * 180) }
+          : a
+      )
+    );
   };
 
-  const setVMSettings = (s: VMSettings) => {
-    setVMSettingsState(s);
-    AsyncStorage.setItem("vm_settings", JSON.stringify(s));
+  const stopApp = (id: string) => {
+    saveApps(
+      apps.map((a) =>
+        a.id === id ? { ...a, status: "suspended", cpuUsage: undefined, memoryMb: undefined, pid: undefined } : a
+      )
+    );
   };
 
-  const value = useMemo(() => ({
-    isRunning,
-    setIsRunning,
-    sessionDuration,
-    mediaItems,
-    addMediaItem,
-    removeMediaItem,
-    setInjecting,
-    activeMediaId,
-    profiles: DEFAULT_PROFILES,
-    activeProfileId,
-    setActiveProfileId,
-    sensorConfig,
-    setSensorConfig,
-    vmSettings,
-    setVMSettings,
-    framesInjected,
-    droppedFrames,
-  }), [isRunning, sessionDuration, mediaItems, activeMediaId, activeProfileId, sensorConfig, vmSettings, framesInjected, droppedFrames]);
+  const setInstallJob = (job: InstallJob | null) => setInstallJobState(job);
+
+  const setContainerConfig = (cfg: ContainerConfig) => {
+    setContainerConfigState(cfg);
+    AsyncStorage.setItem("vc_config", JSON.stringify(cfg));
+  };
+
+  const runningApps = apps.filter((a) => a.status === "running");
+
+  const totalStorageUsedMb = apps.reduce((sum, a) => sum + a.apkSizeMb, 0);
+
+  const cpuTotal = runningApps.reduce((s, a) => s + (a.cpuUsage ?? 0), 0);
+  const memTotal = runningApps.reduce((s, a) => s + (a.memoryMb ?? 0), 0);
+
+  const value = useMemo(
+    () => ({
+      containerRunning,
+      setContainerRunning,
+      apps,
+      addApp,
+      removeApp,
+      launchApp,
+      stopApp,
+      installJob,
+      setInstallJob,
+      containerConfig,
+      setContainerConfig,
+      totalStorageUsedMb,
+      runningApps,
+      cpuTotal,
+      memTotal,
+    }),
+    [containerRunning, apps, installJob, containerConfig, tick]
+  );
 
   return <VMContext.Provider value={value}>{children}</VMContext.Provider>;
 }

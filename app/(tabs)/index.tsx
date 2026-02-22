@@ -1,512 +1,440 @@
-import React, { useEffect, useRef } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   Pressable,
   Platform,
+  FlatList,
+  Alert,
+  Modal,
+  ScrollView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withRepeat,
-  withTiming,
   withSequence,
-  interpolate,
-  Easing,
+  withTiming,
+  withSpring,
+  FadeIn,
+  FadeOut,
 } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { useVM } from "@/context/VMContext";
+import { useVM, SandboxedApp } from "@/context/VMContext";
 
 const C = Colors.dark;
 
-function formatDuration(s: number) {
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-}
-
-function PulsingOrb({ active }: { active: boolean }) {
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(0.6);
-
-  useEffect(() => {
-    if (active) {
-      scale.value = withRepeat(
-        withSequence(withTiming(1.15, { duration: 900 }), withTiming(1, { duration: 900 })),
-        -1,
-        false
-      );
-      opacity.value = withRepeat(
-        withSequence(withTiming(1, { duration: 900 }), withTiming(0.5, { duration: 900 })),
-        -1,
-        false
-      );
-    } else {
-      scale.value = withTiming(1);
-      opacity.value = withTiming(0.4);
-    }
-  }, [active]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-    opacity: opacity.value,
-  }));
-
+function AppIcon({ color, label }: { color: string; label: string }) {
+  const letter = label.charAt(0).toUpperCase();
   return (
-    <View style={styles.orbContainer}>
-      <Animated.View
-        style={[
-          styles.orbOuter,
-          animStyle,
-          { borderColor: active ? C.accent : C.textMuted },
-        ]}
-      />
-      <View
-        style={[
-          styles.orbInner,
-          { backgroundColor: active ? C.accent : C.textMuted },
-        ]}
-      />
+    <View style={[styles.appIconBg, { backgroundColor: color + "22", borderColor: color + "44" }]}>
+      <Text style={[styles.appIconLetter, { color }]}>{letter}</Text>
     </View>
   );
 }
 
-function StatCard({
-  label,
-  value,
-  sub,
-  icon,
-  accent = false,
+function StatusDot({ status }: { status: SandboxedApp["status"] }) {
+  const color =
+    status === "running" ? C.success : status === "suspended" ? C.warning : status === "failed" ? C.danger : C.textMuted;
+  return <View style={[styles.statusDot, { backgroundColor: color }]} />;
+}
+
+function AppCard({
+  app,
+  onPress,
+  onLongPress,
 }: {
-  label: string;
-  value: string;
-  sub?: string;
-  icon: string;
-  accent?: boolean;
+  app: SandboxedApp;
+  onPress: () => void;
+  onLongPress: () => void;
 }) {
-  return (
-    <View style={[styles.statCard, accent && { borderColor: C.accentGlow }]}>
-      <Ionicons name={icon as any} size={14} color={accent ? C.accent : C.textSecondary} />
-      <Text style={styles.statLabel}>{label}</Text>
-      <Text style={[styles.statValue, accent && { color: C.accent }]}>{value}</Text>
-      {sub ? <Text style={styles.statSub}>{sub}</Text> : null}
-    </View>
-  );
-}
+  const scale = useSharedValue(1);
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
-function ScanLine() {
-  const translateY = useSharedValue(-60);
-
-  useEffect(() => {
-    translateY.value = withRepeat(
-      withTiming(60, { duration: 2200, easing: Easing.linear }),
-      -1,
-      false
-    );
-  }, []);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  return (
-    <Animated.View style={[styles.scanLine, animStyle]} />
-  );
-}
-
-function InterceptionBadge({ label, active }: { label: string; active: boolean }) {
-  return (
-    <View style={[styles.badge, { borderColor: active ? C.accent : C.textMuted }]}>
-      <View style={[styles.badgeDot, { backgroundColor: active ? C.success : C.textMuted }]} />
-      <Text style={[styles.badgeText, { color: active ? C.text : C.textSecondary }]}>{label}</Text>
-    </View>
-  );
-}
-
-export default function DashboardScreen() {
-  const insets = useSafeAreaInsets();
-  const { isRunning, setIsRunning, sessionDuration, framesInjected, droppedFrames, vmSettings, activeProfileId, profiles, activeMediaId, mediaItems } = useVM();
-
-  const activeProfile = profiles.find((p) => p.id === activeProfileId);
-  const activeMedia = mediaItems.find((m) => m.id === activeMediaId);
-
-  const btnScale = useSharedValue(1);
-  const btnAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: btnScale.value }],
-  }));
-
-  const handleToggleVM = () => {
-    btnScale.value = withSequence(withTiming(0.94, { duration: 80 }), withTiming(1, { duration: 120 }));
-    Haptics.impactAsync(isRunning ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Heavy);
-    setIsRunning(!isRunning);
+  const handlePress = () => {
+    scale.value = withSequence(withTiming(0.93, { duration: 80 }), withSpring(1, { damping: 12 }));
+    onPress();
   };
 
+  const statusLabel =
+    app.status === "running" ? "Running" : app.status === "suspended" ? "Suspended" : app.status === "failed" ? "Failed" : "Installed";
+
+  return (
+    <Animated.View style={animStyle}>
+      <Pressable style={styles.appCard} onPress={handlePress} onLongPress={onLongPress}>
+        <AppIcon color={app.color} label={app.label} />
+        <View style={styles.appCardInfo}>
+          <View style={styles.appCardTitleRow}>
+            <Text style={styles.appCardLabel} numberOfLines={1}>{app.label}</Text>
+            <StatusDot status={app.status} />
+          </View>
+          <Text style={styles.appCardPkg} numberOfLines={1}>{app.packageName}</Text>
+          <View style={styles.appCardMeta}>
+            <Text style={styles.appCardMetaText}>v{app.versionName}</Text>
+            <Text style={styles.appCardMetaDot}>·</Text>
+            <Text style={styles.appCardMetaText}>{app.apkSizeMb.toFixed(1)} MB</Text>
+            <Text style={styles.appCardMetaDot}>·</Text>
+            <Text style={[styles.appCardMetaText, { color: app.status === "running" ? C.success : app.status === "suspended" ? C.warning : C.textMuted }]}>
+              {statusLabel}
+            </Text>
+          </View>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+function AppDetailModal({
+  app,
+  visible,
+  onClose,
+  onLaunch,
+  onStop,
+  onUninstall,
+  containerRunning,
+}: {
+  app: SandboxedApp | null;
+  visible: boolean;
+  onClose: () => void;
+  onLaunch: () => void;
+  onStop: () => void;
+  onUninstall: () => void;
+  containerRunning: boolean;
+}) {
+  if (!app) return null;
+  const isRunning = app.status === "running";
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalSheet}>
+          <View style={styles.modalHandle} />
+
+          <View style={styles.modalHeader}>
+            <AppIcon color={app.color} label={app.label} />
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.modalTitle}>{app.label}</Text>
+              <Text style={styles.modalPkg}>{app.packageName}</Text>
+            </View>
+            <Pressable onPress={onClose} style={styles.modalClose}>
+              <Ionicons name="close" size={20} color={C.textSecondary} />
+            </Pressable>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+            <View style={styles.modalSection}>
+              <View style={styles.infoGrid}>
+                <InfoCell label="Version" value={app.versionName} />
+                <InfoCell label="Target SDK" value={String(app.targetSdk)} />
+                <InfoCell label="Min SDK" value={String(app.minSdk)} />
+                <InfoCell label="APK Size" value={`${app.apkSizeMb.toFixed(1)} MB`} />
+                {app.status === "running" && app.memoryMb && (
+                  <InfoCell label="Memory" value={`${app.memoryMb} MB`} />
+                )}
+                {app.status === "running" && app.pid && (
+                  <InfoCell label="PID" value={String(app.pid)} />
+                )}
+              </View>
+            </View>
+
+            <View style={styles.modalSection}>
+              <Text style={styles.modalSectionTitle}>Permissions</Text>
+              <View style={styles.permissionsWrap}>
+                {app.permissions.map((p) => (
+                  <View key={p} style={styles.permChip}>
+                    <Ionicons name="shield-checkmark-outline" size={10} color={C.warning} />
+                    <Text style={styles.permText}>{p}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.modalSection}>
+              <Text style={styles.modalSectionTitle}>APK Path</Text>
+              <View style={styles.pathBox}>
+                <Ionicons name="folder-outline" size={13} color={C.accent} />
+                <Text style={styles.pathText} numberOfLines={2}>{app.apkPath}</Text>
+              </View>
+            </View>
+          </ScrollView>
+
+          <View style={styles.modalActions}>
+            {!containerRunning ? (
+              <View style={styles.modalWarning}>
+                <Ionicons name="warning-outline" size={13} color={C.warning} />
+                <Text style={styles.modalWarningText}>Start the container to launch apps</Text>
+              </View>
+            ) : isRunning ? (
+              <Pressable style={[styles.modalBtn, styles.modalBtnDanger]} onPress={onStop}>
+                <Ionicons name="stop-circle-outline" size={18} color={C.danger} />
+                <Text style={[styles.modalBtnText, { color: C.danger }]}>Force Stop</Text>
+              </Pressable>
+            ) : (
+              <Pressable style={[styles.modalBtn, styles.modalBtnPrimary]} onPress={onLaunch}>
+                <Ionicons name="play-circle-outline" size={18} color={C.bg} />
+                <Text style={[styles.modalBtnText, { color: C.bg }]}>Launch in Container</Text>
+              </Pressable>
+            )}
+            <Pressable style={styles.modalBtnUninstall} onPress={onUninstall}>
+              <Ionicons name="trash-outline" size={16} color={C.danger} />
+              <Text style={[styles.modalBtnText, { color: C.danger, fontSize: 13 }]}>Uninstall</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function InfoCell({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.infoCell}>
+      <Text style={styles.infoCellLabel}>{label}</Text>
+      <Text style={styles.infoCellValue}>{value}</Text>
+    </View>
+  );
+}
+
+export default function AppsScreen() {
+  const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
+  const { apps, containerRunning, setContainerRunning, launchApp, stopApp, removeApp, runningApps } = useVM();
+  const [selectedApp, setSelectedApp] = useState<SandboxedApp | null>(null);
+
+  const toggleContainer = () => {
+    Haptics.impactAsync(containerRunning ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Heavy);
+    setContainerRunning(!containerRunning);
+  };
+
+  const handleLaunch = () => {
+    if (!selectedApp) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    launchApp(selectedApp.id);
+    setSelectedApp(null);
+  };
+
+  const handleStop = () => {
+    if (!selectedApp) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    stopApp(selectedApp.id);
+    setSelectedApp(null);
+  };
+
+  const handleUninstall = () => {
+    if (!selectedApp) return;
+    Alert.alert(
+      "Uninstall App",
+      `Remove "${selectedApp.label}" from the container?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Uninstall",
+          style: "destructive",
+          onPress: () => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+            removeApp(selectedApp.id);
+            setSelectedApp(null);
+          },
+        },
+      ]
+    );
+  };
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scroll}
-      >
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.appTitle}>VirtuCam OS</Text>
-            <Text style={styles.appSubtitle}>Virtual Camera Engine</Text>
-          </View>
-          <View style={[styles.versionBadge]}>
-            <Text style={styles.versionText}>v2.4.1</Text>
-          </View>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.title}>VirtuSpace</Text>
+          <Text style={styles.subtitle}>{apps.length} app{apps.length !== 1 ? "s" : ""} installed</Text>
         </View>
+        <Pressable
+          style={[styles.containerToggle, containerRunning && styles.containerToggleActive]}
+          onPress={toggleContainer}
+        >
+          <View style={[styles.containerDot, { backgroundColor: containerRunning ? C.success : C.textMuted }]} />
+          <Text style={[styles.containerToggleText, containerRunning && { color: C.success }]}>
+            {containerRunning ? "Running" : "Stopped"}
+          </Text>
+        </Pressable>
+      </View>
 
-        <View style={styles.vmCard}>
-          <View style={styles.scanLineContainer}>
-            {isRunning && <ScanLine />}
+      {!containerRunning && (
+        <Pressable style={styles.startBanner} onPress={toggleContainer}>
+          <Ionicons name="play-circle" size={22} color={C.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.startBannerTitle}>Container is offline</Text>
+            <Text style={styles.startBannerSub}>Tap to boot the sandbox environment</Text>
           </View>
-          <View style={styles.vmCardInner}>
-            <PulsingOrb active={isRunning} />
-            <Text style={styles.vmStatus}>{isRunning ? "VM ACTIVE" : "VM OFFLINE"}</Text>
-            <Text style={styles.vmSubStatus}>
-              {isRunning
-                ? `Session: ${formatDuration(sessionDuration)}`
-                : "Tap to initialize sandbox"}
-            </Text>
+          <Ionicons name="chevron-forward" size={16} color={C.accent} />
+        </Pressable>
+      )}
 
-            <Animated.View style={btnAnimStyle}>
-              <Pressable
-                style={[styles.vmButton, isRunning && styles.vmButtonActive]}
-                onPress={handleToggleVM}
-              >
-                <Ionicons
-                  name={isRunning ? "stop" : "play"}
-                  size={18}
-                  color={isRunning ? C.danger : C.bg}
-                />
-                <Text style={[styles.vmButtonText, isRunning && { color: C.danger }]}>
-                  {isRunning ? "Halt Engine" : "Launch Engine"}
-                </Text>
-              </Pressable>
-            </Animated.View>
-          </View>
+      {runningApps.length > 0 && (
+        <View style={styles.runningBar}>
+          <View style={styles.runningDot} />
+          <Text style={styles.runningBarText}>{runningApps.length} app{runningApps.length !== 1 ? "s" : ""} running in container</Text>
         </View>
+      )}
 
-        <View style={styles.statsRow}>
-          <StatCard
-            label="Frames"
-            value={isRunning ? framesInjected.toLocaleString() : "—"}
-            sub="injected"
-            icon="image-outline"
-            accent={isRunning}
-          />
-          <StatCard
-            label="Dropped"
-            value={isRunning ? String(droppedFrames) : "—"}
-            sub="frames"
-            icon="warning-outline"
-          />
-          <StatCard
-            label="FPS"
-            value={isRunning ? "30" : "—"}
-            sub="target"
-            icon="speedometer-outline"
-            accent={isRunning}
-          />
+      {apps.length === 0 ? (
+        <View style={styles.empty}>
+          <Ionicons name="apps-outline" size={52} color={C.textMuted} />
+          <Text style={styles.emptyTitle}>No apps installed</Text>
+          <Text style={styles.emptySub}>Go to Install tab to add APKs to your container</Text>
         </View>
+      ) : (
+        <FlatList
+          data={apps}
+          keyExtractor={(a) => a.id}
+          renderItem={({ item }) => (
+            <AppCard
+              app={item}
+              onPress={() => setSelectedApp(item)}
+              onLongPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                setSelectedApp(item);
+              }}
+            />
+          )}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          scrollEnabled={!!apps.length}
+          ItemSeparatorComponent={() => <View style={styles.sep} />}
+        />
+      )}
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>API Interception</Text>
-          <View style={styles.badgeRow}>
-            <InterceptionBadge label="Camera1" active={vmSettings.interceptCamera1} />
-            <InterceptionBadge label="Camera2" active={vmSettings.interceptCamera2} />
-            <InterceptionBadge label="CameraX" active={vmSettings.interceptCameraX} />
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Active Configuration</Text>
-          <View style={styles.infoCard}>
-            <View style={styles.infoRow}>
-              <Ionicons name="phone-portrait-outline" size={14} color={C.textSecondary} />
-              <Text style={styles.infoLabel}>Device Profile</Text>
-              <Text style={styles.infoValue}>{activeProfile?.name ?? "None"}</Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.infoRow}>
-              <Ionicons name="film-outline" size={14} color={C.textSecondary} />
-              <Text style={styles.infoLabel}>Media Source</Text>
-              <Text style={styles.infoValue}>
-                {activeMedia ? activeMedia.name : "Not set"}
-              </Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.infoRow}>
-              <Ionicons name="cube-outline" size={14} color={C.textSecondary} />
-              <Text style={styles.infoLabel}>MicroG</Text>
-              <Text style={[styles.infoValue, { color: vmSettings.microGEnabled ? C.success : C.textMuted }]}>
-                {vmSettings.microGEnabled ? "Enabled" : "Disabled"}
-              </Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.infoRow}>
-              <Ionicons name="hardware-chip-outline" size={14} color={C.textSecondary} />
-              <Text style={styles.infoLabel}>HW Accel</Text>
-              <Text style={[styles.infoValue, { color: vmSettings.hardwareAccel ? C.success : C.warning }]}>
-                {vmSettings.hardwareAccel ? "Active" : "SW Fallback"}
-              </Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Engine Log</Text>
-          <View style={styles.logCard}>
-            {isRunning ? (
-              <>
-                <LogLine time="00:00" msg="Sandbox container initialized" ok />
-                <LogLine time="00:00" msg="Camera API hooks installed" ok />
-                <LogLine time="00:00" msg={`Interception: Camera1=${vmSettings.interceptCamera1}, Camera2=${vmSettings.interceptCamera2}`} ok />
-                <LogLine time={formatDuration(Math.max(0, sessionDuration - 1))} msg="Media injection pipeline started" ok />
-                {vmSettings.microGEnabled && <LogLine time="00:01" msg="MicroG framework loaded" ok />}
-                <LogLine time={formatDuration(sessionDuration)} msg="Stream active — awaiting frames" ok />
-              </>
-            ) : (
-              <Text style={styles.logEmpty}>Engine not running.</Text>
-            )}
-          </View>
-        </View>
-      </ScrollView>
-    </View>
-  );
-}
-
-function LogLine({ time, msg, ok }: { time: string; msg: string; ok?: boolean }) {
-  return (
-    <View style={styles.logLine}>
-      <Text style={styles.logTime}>{time}</Text>
-      <Ionicons
-        name={ok ? "checkmark-circle" : "alert-circle"}
-        size={10}
-        color={ok ? C.success : C.danger}
-        style={{ marginRight: 5 }}
+      <AppDetailModal
+        app={selectedApp}
+        visible={!!selectedApp}
+        onClose={() => setSelectedApp(null)}
+        onLaunch={handleLaunch}
+        onStop={handleStop}
+        onUninstall={handleUninstall}
+        containerRunning={containerRunning}
       />
-      <Text style={styles.logMsg} numberOfLines={1}>{msg}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  scroll: { paddingHorizontal: 18, paddingBottom: 120 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
+    paddingHorizontal: 18,
+    marginBottom: 14,
     marginTop: 8,
-    marginBottom: 20,
   },
-  appTitle: {
-    fontFamily: "SpaceGrotesk_700Bold",
-    fontSize: 26,
-    color: C.text,
-    letterSpacing: -0.5,
-  },
-  appSubtitle: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 12,
-    color: C.textSecondary,
-    marginTop: 2,
-  },
-  versionBadge: {
+  title: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 26, color: C.text, letterSpacing: -0.5 },
+  subtitle: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, marginTop: 2 },
+  containerToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     borderWidth: 1,
     borderColor: C.cardBorder,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    backgroundColor: C.surfaceElevated,
-  },
-  versionText: {
-    fontFamily: "SpaceGrotesk_500Medium",
-    fontSize: 11,
-    color: C.accent,
-  },
-  vmCard: {
-    backgroundColor: C.card,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    overflow: "hidden",
-    marginBottom: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    backgroundColor: C.card,
   },
-  scanLineContainer: {
-    ...StyleSheet.absoluteFillObject,
-    overflow: "hidden",
-    opacity: 0.3,
-  },
-  scanLine: {
-    height: 2,
-    backgroundColor: C.accent,
-    shadowColor: C.accent,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
-  },
-  vmCardInner: {
-    alignItems: "center",
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-  },
-  orbContainer: { width: 80, height: 80, alignItems: "center", justifyContent: "center", marginBottom: 16 },
-  orbOuter: {
-    position: "absolute",
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderWidth: 1.5,
-  },
-  orbInner: { width: 12, height: 12, borderRadius: 6 },
-  vmStatus: {
-    fontFamily: "SpaceGrotesk_700Bold",
-    fontSize: 20,
-    color: C.text,
-    letterSpacing: 2,
-    marginBottom: 4,
-  },
-  vmSubStatus: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 13,
-    color: C.textSecondary,
-    marginBottom: 24,
-  },
-  vmButton: {
+  containerToggleActive: { borderColor: "rgba(0,230,118,0.35)", backgroundColor: "rgba(0,230,118,0.07)" },
+  containerDot: { width: 7, height: 7, borderRadius: 3.5 },
+  containerToggleText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary },
+  startBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: C.accent,
+    gap: 12,
+    marginHorizontal: 18,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "rgba(0,212,255,0.2)",
     borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-  },
-  vmButtonActive: {
-    backgroundColor: "rgba(255,71,87,0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255,71,87,0.35)",
-  },
-  vmButtonText: {
-    fontFamily: "SpaceGrotesk_600SemiBold",
-    fontSize: 15,
-    color: C.bg,
-  },
-  statsRow: { flexDirection: "row", gap: 10, marginBottom: 20 },
-  statCard: {
-    flex: 1,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    padding: 12,
-    gap: 4,
-  },
-  statLabel: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 10,
-    color: C.textSecondary,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  statValue: {
-    fontFamily: "SpaceGrotesk_700Bold",
-    fontSize: 20,
-    color: C.text,
-    letterSpacing: -0.5,
-  },
-  statSub: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 10,
-    color: C.textMuted,
-  },
-  section: { marginBottom: 20 },
-  sectionTitle: {
-    fontFamily: "SpaceGrotesk_600SemiBold",
-    fontSize: 12,
-    color: C.textSecondary,
-    textTransform: "uppercase",
-    letterSpacing: 1,
-    marginBottom: 10,
-  },
-  badgeRow: { flexDirection: "row", gap: 8 },
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: C.card,
-  },
-  badgeDot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: {
-    fontFamily: "SpaceGrotesk_500Medium",
-    fontSize: 11,
-  },
-  infoCard: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    overflow: "hidden",
-  },
-  infoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  infoLabel: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 13,
-    color: C.textSecondary,
-    flex: 1,
-  },
-  infoValue: {
-    fontFamily: "SpaceGrotesk_600SemiBold",
-    fontSize: 13,
-    color: C.text,
-  },
-  divider: { height: 1, backgroundColor: C.cardBorder, marginHorizontal: 16 },
-  logCard: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
+    backgroundColor: C.accentGlow,
     padding: 14,
-    gap: 8,
   },
-  logLine: { flexDirection: "row", alignItems: "center", gap: 4 },
-  logTime: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 10,
-    color: C.accent,
-    width: 40,
-  },
-  logMsg: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 11,
-    color: C.textSecondary,
-    flex: 1,
-  },
-  logEmpty: {
-    fontFamily: "SpaceGrotesk_400Regular",
-    fontSize: 12,
-    color: C.textMuted,
-    textAlign: "center",
+  startBannerTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.text },
+  startBannerSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, marginTop: 1 },
+  runningBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginHorizontal: 18,
+    marginBottom: 10,
+    backgroundColor: "rgba(0,230,118,0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(0,230,118,0.2)",
+    borderRadius: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
+  runningDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: C.success },
+  runningBarText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.success },
+  listContent: { paddingHorizontal: 18, paddingBottom: 120 },
+  sep: { height: 1, backgroundColor: C.cardBorder, marginLeft: 80 },
+  appCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 14,
+    gap: 14,
+  },
+  appIconBg: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  appIconLetter: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 22 },
+  appCardInfo: { flex: 1, gap: 3 },
+  appCardTitleRow: { flexDirection: "row", alignItems: "center", gap: 7 },
+  appCardLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15, color: C.text, flex: 1 },
+  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+  appCardPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary },
+  appCardMeta: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
+  appCardMetaText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
+  appCardMetaDot: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 40 },
+  emptyTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 18, color: C.textSecondary },
+  emptySub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textMuted, textAlign: "center", lineHeight: 20 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
+  modalSheet: {
+    backgroundColor: C.surfaceElevated,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderTopColor: C.cardBorder,
+    maxHeight: "85%",
+    paddingBottom: 34,
+  },
+  modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: C.textMuted, alignSelf: "center", marginTop: 12, marginBottom: 8 },
+  modalHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.cardBorder },
+  modalTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 18, color: C.text },
+  modalPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, marginTop: 2 },
+  modalClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.card, alignItems: "center", justifyContent: "center" },
+  modalSection: { paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.cardBorder },
+  modalSectionTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 11, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 10 },
+  infoGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  infoCell: { backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.cardBorder, padding: 10, minWidth: "30%" },
+  infoCellLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
+  infoCellValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 14, color: C.text, marginTop: 2 },
+  permissionsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  permChip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,179,71,0.1)", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "rgba(255,179,71,0.25)" },
+  permText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 10, color: C.warning },
+  pathBox: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.cardBorder, padding: 10 },
+  pathText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, flex: 1 },
+  modalActions: { paddingHorizontal: 20, paddingTop: 16, gap: 10 },
+  modalWarning: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,179,71,0.08)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(255,179,71,0.2)", padding: 13 },
+  modalWarningText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.warning, flex: 1 },
+  modalBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14 },
+  modalBtnPrimary: { backgroundColor: C.accent },
+  modalBtnDanger: { backgroundColor: "rgba(255,71,87,0.1)", borderWidth: 1, borderColor: "rgba(255,71,87,0.3)" },
+  modalBtnText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15 },
+  modalBtnUninstall: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
 });

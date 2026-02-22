@@ -1,0 +1,47 @@
+CRITICAL PROJECT CONSTRAINT: NATIVE ANDROID APK BUILD ONLY
+Do NOT build a web application, React web dashboard, or start a local web server. This is a deep-system Android application. The final output must be a downloadable .apk file.
+
+Act as an Expert Android Platform Engineer. You are tasked with building "VirtuCam OS", a native Android Virtual Machine (Sandbox) app with a React Native frontend.
+
+1. Replit Environment & Build System (Mandatory)
+You must configure Replit to compile Android native code. Do not use standard web templates.
+
+replit.nix: You must create a custom Nix environment containing jdk17, gradle, android-sdk, android-ndk, and nodejs.
+
+Build Script (build-apk.sh): Write a bash script that explicitly runs ./gradlew assembleDebug inside the android/ directory and copies the resulting .apk to the root workspace so I can download it.
+
+Architecture: This is a bare React Native project (or Expo with custom native modules), NOT a standard Expo managed project. It requires an android/ directory containing Java, Kotlin, and C++ (JNI) code.
+
+2. Core Virtualization Engine (Android Native - Java/C++)
+
+Sandbox Container: Implement an isolated Android execution environment (similar to standard parallel space apps). Target apps are installed and run inside this container without needing root.
+
+API Interception: Intercept Camera1, Camera2, and CameraX API calls made by the sandboxed apps.
+
+Media Injection: Inject user-selected local video/photo files into the intercepted camera streams using hardware-accelerated decoding (with software YUV fallback).
+
+Audio Injection: Route the injected video's audio track directly into the virtual microphone (AudioRecord API) for synchronized A/V spoofing.
+
+Sensor & Environment Spoofing: Spoof accelerometer/gyroscope data to bypass liveness checks. Intercept android.os.Build and /proc reads to return clean, standardized device profiles.
+
+MicroG/GMS: Embed a sandboxed Google Play Services framework so apps inside the VM requiring Google Sign-In or Maps do not crash.
+
+3. Frontend UI (React Native - MacOS 26 Aesthetic)
+
+Build the control interface using React Native.
+
+Design: "MacOS 26" aesthetic—glassmorphism, subtle inner shadows, 1px semitransparent borders, fluid spring animations, and a minimalist dock-style navigation.
+
+The React Native UI must communicate with the Android native virtualization engine via strict JNI/TypeScript bridges to configure media injection and start/stop the VM container.
+
+4. Execution Steps for the AI:
+
+Generate the replit.nix with Android build dependencies.
+
+Initialize the React Native project structure with the android/ native folder.
+
+Write the core Java/C++ virtualization and interception classes.
+
+Write the React Native UI.
+
+Provide the exact terminal commands (or the build-apk.sh script) I need to run to compile the project into an .apk.

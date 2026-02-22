@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View, Text, StyleSheet, Pressable, Platform,
-  TextInput, Modal, NativeModules, SectionList,
+  TextInput, Modal, NativeModules, SectionList, Dimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Constants from "expo-constants";
 import Animated, {
   useSharedValue, useAnimatedStyle,
-  withTiming, withRepeat, withSequence, withSpring,
+  withTiming, withRepeat, withSequence, withSpring, withDelay,
   Easing,
 } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,6 +17,7 @@ import { useSpace, ClonedApp, CloneJob } from "@/context/VMContext";
 import * as Crypto from "expo-crypto";
 
 const C = Colors.dark;
+const SCREEN_WIDTH = Dimensions.get("window").width;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -52,7 +53,7 @@ const POPULAR_APPS: AppDef[] = [
   { packageName: "com.linkedin.android", label: "LinkedIn", category: "Productivity", color: "#0A66C2", icon: "briefcase-outline", versionName: "4.1.912" },
   { packageName: "com.pinterest", label: "Pinterest", category: "Social", color: "#E60023", icon: "images-outline", versionName: "11.29.0" },
   { packageName: "com.reddit.frontpage", label: "Reddit", category: "Social", color: "#FF4500", icon: "logo-reddit", versionName: "2024.13.0" },
-  { packageName: "com.bereal.mobile", label: "BeReal", category: "Social", color: "#ccc", icon: "camera-reverse-outline", versionName: "2.8.2" },
+  { packageName: "com.bereal.mobile", label: "BeReal", category: "Social", color: "#aaa", icon: "camera-reverse-outline", versionName: "2.8.2" },
   { packageName: "com.facebook.katana", label: "Facebook", category: "Social", color: "#1877F2", icon: "logo-facebook", versionName: "456.0.0" },
   { packageName: "com.google.android.apps.maps", label: "Google Maps", category: "Navigation", color: "#4285F4", icon: "map-outline", versionName: "11.122.0" },
   { packageName: "com.amazon.mShop.android.shopping", label: "Amazon", category: "Shopping", color: "#FF9900", icon: "storefront-outline", versionName: "25.14.0" },
@@ -78,8 +79,10 @@ const SYSTEM_APPS: AppDef[] = [
 ];
 
 // ─── Detect environment ────────────────────────────────────────────────────────
-
+// Bug fix: replaced deprecated Constants.executionEnvironment with Constants.appOwnership
 function isExpoGo(): boolean {
+  const ownership = (Constants as any).appOwnership;
+  if (ownership) return ownership === "expo";
   return (Constants.executionEnvironment as string) === "storeClient";
 }
 
@@ -87,10 +90,6 @@ async function queryInstalledApps(): Promise<AppDef[] | null> {
   if (Platform.OS !== "android") return null;
   if (isExpoGo()) return null;
   try {
-    // In a real Android build this would use a native module like:
-    // const { InstalledApps } = NativeModules;
-    // const apps = await InstalledApps.getApps({ includeSystem: false });
-    // return apps.map(a => ({ packageName: a.packageName, label: a.appName, ... }));
     const { InstalledApps } = NativeModules;
     if (!InstalledApps?.getApps) return null;
     const raw = await InstalledApps.getApps({ includeSystem: false });
@@ -111,7 +110,6 @@ async function queryInstalledApps(): Promise<AppDef[] | null> {
 
 const ACCOUNT_LABELS = ["Personal", "Work", "Business", "Secondary", "Alt", "Backup", "Family", "Gaming"];
 
-const CLONE_STAGES: CloneJob["stage"][] = ["reading", "isolating", "account", "done"];
 const CLONE_STAGE_LABELS: Record<CloneJob["stage"], string> = {
   reading: "Reading app data...",
   isolating: "Isolating storage space...",
@@ -122,28 +120,31 @@ const CLONE_STAGE_LABELS: Record<CloneJob["stage"], string> = {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
+// Bug fix: replaced infinite async loop with Reanimated composition (no memory leaks)
 function ScanningState() {
   const dot1 = useSharedValue(0.3);
   const dot2 = useSharedValue(0.3);
   const dot3 = useSharedValue(0.3);
+
   useEffect(() => {
-    const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
-    const run = async () => {
-      while (true) {
-        dot1.value = withTiming(1, { duration: 300 }); await delay(200);
-        dot2.value = withTiming(1, { duration: 300 }); await delay(200);
-        dot3.value = withTiming(1, { duration: 300 }); await delay(300);
-        dot1.value = withTiming(0.3, { duration: 300 });
-        dot2.value = withTiming(0.3, { duration: 300 });
-        dot3.value = withTiming(0.3, { duration: 300 });
-        await delay(400);
-      }
-    };
-    run();
+    dot1.value = withRepeat(
+      withSequence(withTiming(1, { duration: 300 }), withTiming(0.3, { duration: 500 })),
+      -1, false
+    );
+    dot2.value = withDelay(200, withRepeat(
+      withSequence(withTiming(1, { duration: 300 }), withTiming(0.3, { duration: 500 })),
+      -1, false
+    ));
+    dot3.value = withDelay(400, withRepeat(
+      withSequence(withTiming(1, { duration: 300 }), withTiming(0.3, { duration: 500 })),
+      -1, false
+    ));
   }, []);
+
   const s1 = useAnimatedStyle(() => ({ opacity: dot1.value }));
   const s2 = useAnimatedStyle(() => ({ opacity: dot2.value }));
   const s3 = useAnimatedStyle(() => ({ opacity: dot3.value }));
+
   return (
     <View style={styles.scanning}>
       <View style={styles.scanningDots}>
@@ -203,55 +204,71 @@ function AppRow({ app, cloneCount, onClone }: { app: AppDef; cloneCount: number;
   );
 }
 
+// Bug fix: moved early return into JSX to avoid violating Rules of Hooks
 function CloneProgressSheet({ job, visible, onDone }: { job: CloneJob | null; visible: boolean; onDone: () => void }) {
-  if (!job) return null;
-  const isDone = job.stage === "done";
+  const isDone = job?.stage === "done";
   const shimmer = useSharedValue(0);
+
   useEffect(() => {
+    if (!visible || !job) return;
     if (!isDone) {
       shimmer.value = withRepeat(withSequence(withTiming(1, { duration: 800 }), withTiming(0, { duration: 800 })), -1, false);
     } else {
       shimmer.value = withTiming(1);
     }
-  }, [isDone]);
+  }, [isDone, visible, job]);
+
   const shimStyle = useAnimatedStyle(() => ({ opacity: 0.6 + shimmer.value * 0.4 }));
   const stages: CloneJob["stage"][] = ["reading", "isolating", "account", "done"];
-  const curIdx = stages.indexOf(job.stage);
+  const curIdx = job ? stages.indexOf(job.stage) : 0;
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => {}}>
       <View style={styles.progressOverlay}>
         <View style={styles.progressSheet}>
           <View style={styles.progressSheetHandle} />
-          <View style={styles.progressHeader}>
-            <Text style={styles.progressTitle}>{isDone ? "Clone Ready" : "Cloning App..."}</Text>
-            <Text style={styles.progressSub}>{job.appLabel}</Text>
-          </View>
-          <View style={styles.progressStages}>
-            {stages.map((s, i) => {
-              const done = i < curIdx || isDone;
-              const active = i === curIdx && !isDone;
-              return (
-                <View key={s} style={styles.progressStageRow}>
-                  <View style={[styles.progressStageCircle, done && styles.progressStageCircleDone, active && styles.progressStageCircleActive]}>
-                    {done ? <Ionicons name="checkmark" size={12} color={C.bg} /> : active ? (
-                      <Animated.View style={[styles.progressStageActiveDot, shimStyle]} />
-                    ) : <View style={styles.progressStageIdleDot} />}
-                  </View>
-                  <Text style={[styles.progressStageLabel, (done || isDone) && { color: C.success }, active && { color: C.accent }]}>
-                    {CLONE_STAGE_LABELS[s]}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-          <View style={styles.progressBarTrack}>
-            <View style={[styles.progressBarFill, { width: `${isDone ? 100 : (curIdx / (stages.length - 1)) * 85}%` }]} />
-          </View>
-          {isDone && (
-            <Pressable style={styles.progressDoneBtn} onPress={onDone}>
-              <Text style={styles.progressDoneBtnText}>Go to Virtual Space</Text>
-            </Pressable>
-          )}
+          {job ? (
+            <>
+              <View style={styles.progressHeader}>
+                <Text style={styles.progressTitle}>{isDone ? "Clone Ready" : "Cloning App..."}</Text>
+                <Text style={styles.progressSub}>{job.appLabel}</Text>
+              </View>
+              <View style={styles.progressStages}>
+                {stages.map((s, i) => {
+                  const done = i < curIdx || isDone;
+                  const active = i === curIdx && !isDone;
+                  return (
+                    <View key={s} style={styles.progressStageRow}>
+                      <View style={[styles.progressStageCircle, done && styles.progressStageCircleDone, active && styles.progressStageCircleActive]}>
+                        {done ? <Ionicons name="checkmark" size={12} color={C.bg} /> : active ? (
+                          <Animated.View style={[styles.progressStageActiveDot, shimStyle]} />
+                        ) : <View style={styles.progressStageIdleDot} />}
+                      </View>
+                      <Text style={[styles.progressStageLabel, (done || isDone) && { color: C.success }, active && { color: C.accent }]}>
+                        {CLONE_STAGE_LABELS[s]}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+              {/* Bug fix: use numeric flex-based width bar instead of template literal % string */}
+              <View style={styles.progressBarTrack}>
+                <View
+                  style={[
+                    styles.progressBarFill,
+                    {
+                      width: (SCREEN_WIDTH - 48) * (isDone ? 1 : (curIdx / (stages.length - 1)) * 0.85),
+                    },
+                  ]}
+                />
+              </View>
+              {isDone && (
+                <Pressable style={styles.progressDoneBtn} onPress={onDone}>
+                  <Text style={styles.progressDoneBtnText}>Go to Virtual Space</Text>
+                </Pressable>
+              )}
+            </>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -264,9 +281,15 @@ function CloneConfigModal({ app, visible, onClose, onConfirm, existingCount }: {
 }) {
   const [label, setLabel] = useState("");
   const [stealth, setStealth] = useState(false);
+
+  // Bug fix: also reset stealth when app changes
   useEffect(() => {
-    if (app) setLabel(ACCOUNT_LABELS[Math.min(existingCount, ACCOUNT_LABELS.length - 1)]);
+    if (app) {
+      setLabel(ACCOUNT_LABELS[Math.min(existingCount, ACCOUNT_LABELS.length - 1)]);
+      setStealth(false);
+    }
   }, [app, existingCount]);
+
   if (!app) return null;
 
   return (
@@ -321,7 +344,7 @@ function CloneConfigModal({ app, visible, onClose, onConfirm, existingCount }: {
               <Text style={styles.configCancelText}>Cancel</Text>
             </Pressable>
             <Pressable
-              style={[styles.configConfirmBtn, { backgroundColor: app.color === "#ccc" ? C.accent : app.color }]}
+              style={[styles.configConfirmBtn, { backgroundColor: app.color === "#aaa" ? C.accent : app.color }]}
               onPress={() => { if (label.trim()) onConfirm(label.trim(), stealth); }}
             >
               <Ionicons name="copy" size={15} color="#fff" />
@@ -363,6 +386,13 @@ export default function CloneScreen() {
     return () => clearTimeout(scanDelay);
   }, []);
 
+  // Bug fix: clear interval on unmount to prevent memory leaks / state updates after unmount
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
   const userApps = deviceApps ?? POPULAR_APPS;
 
   const filteredUser = userApps.filter(
@@ -377,7 +407,10 @@ export default function CloneScreen() {
     ...(showSystemApps ? [{ title: `System Apps (${filteredSystem.length})`, data: filteredSystem, key: "system" }] : []),
   ];
 
-  const getCloneCount = (pkg: string) => clones.filter((c) => c.sourcePackage === pkg).length;
+  const getCloneCount = useCallback(
+    (pkg: string) => clones.filter((c) => c.sourcePackage === pkg).length,
+    [clones]
+  );
 
   const handleClonePress = (app: AppDef) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -387,25 +420,33 @@ export default function CloneScreen() {
 
   const handleConfirm = (label: string, stealth: boolean) => {
     if (!selectedApp) return;
+
+    // Bug fix: capture existingCount BEFORE the interval starts (not inside it as a stale closure)
+    const existingCount = getCloneCount(selectedApp.packageName);
+    const capturedApp = selectedApp;
+
     setShowConfig(false);
     setShowProgress(true);
+
     const stages: CloneJob["stage"][] = ["reading", "isolating", "account", "done"];
     let idx = 0;
     const jobId = Crypto.randomUUID();
-    setCloneJob({ id: jobId, appLabel: selectedApp.label, progress: 0, stage: "reading" });
+    setCloneJob({ id: jobId, appLabel: capturedApp.label, progress: 0, stage: "reading" });
+
+    if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       idx++;
       if (idx >= stages.length) {
         clearInterval(timerRef.current!);
-        const existingCount = getCloneCount(selectedApp.packageName);
+        timerRef.current = null;
         const newClone: ClonedApp = {
           id: Crypto.randomUUID(),
-          sourcePackage: selectedApp.packageName,
-          sourceLabel: selectedApp.label,
-          category: selectedApp.category,
+          sourcePackage: capturedApp.packageName,
+          sourceLabel: capturedApp.label,
+          category: capturedApp.category,
           accountNum: existingCount + 1,
           accountLabel: label,
-          color: selectedApp.color === "#ccc" ? "#888" : selectedApp.color,
+          color: capturedApp.color === "#aaa" ? "#888" : capturedApp.color,
           status: "idle",
           storageUsedMb: parseFloat((Math.random() * 20 + 5).toFixed(1)),
           createdAt: Date.now(),
@@ -413,10 +454,10 @@ export default function CloneScreen() {
           notificationsEnabled: true,
         };
         addClone(newClone);
-        setCloneJob({ id: jobId, appLabel: selectedApp.label, progress: 100, stage: "done" });
+        setCloneJob({ id: jobId, appLabel: capturedApp.label, progress: 100, stage: "done" });
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
-        setCloneJob({ id: jobId, appLabel: selectedApp.label, progress: Math.round((idx / stages.length) * 100), stage: stages[idx] });
+        setCloneJob({ id: jobId, appLabel: capturedApp.label, progress: Math.round((idx / stages.length) * 100), stage: stages[idx] });
       }
     }, 900);
   };
@@ -455,7 +496,7 @@ export default function CloneScreen() {
         </View>
       )}
 
-      {/* System apps banner when root enabled */}
+      {/* System apps banner when root enabled but system apps not shown */}
       {settings.rootEnabled && !settings.showSystemApps && (
         <View style={styles.rootBanner}>
           <Ionicons name="skull" size={13} color="#FF9800" />

@@ -132,7 +132,7 @@ export default function ActivityScreen() {
           renderItem={({ item }) => <ActivityRow event={item} />}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
-          scrollEnabled
+          scrollEnabled={!!filtered.length}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
         />
       )}

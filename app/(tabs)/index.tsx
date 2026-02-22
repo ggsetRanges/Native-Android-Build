@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   View, Text, StyleSheet, Pressable, Platform,
   FlatList, Modal, ScrollView,
@@ -286,7 +286,8 @@ function FloatingSpaceBadge({ clone, onExit }: { clone: ClonedApp; onExit: () =>
   // Auto-collapse after 3 seconds
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const expand = () => {
+  // Bug fix: wrapped expand in useCallback so the useEffect dep is stable
+  const expand = useCallback(() => {
     setExpanded(true);
     width.value = withSpring(160, { damping: 18 });
     opacity.value = withTiming(1);
@@ -296,13 +297,15 @@ function FloatingSpaceBadge({ clone, onExit }: { clone: ClonedApp; onExit: () =>
       opacity.value = withTiming(0.75);
       setExpanded(false);
     }, 3000);
-  };
+  }, [width, opacity]);
 
   useEffect(() => {
-    // Show expanded briefly on first mount
-    setTimeout(expand, 400);
-    return () => { if (collapseTimer.current) clearTimeout(collapseTimer.current); };
-  }, []);
+    const t = setTimeout(expand, 400);
+    return () => {
+      clearTimeout(t);
+      if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    };
+  }, [expand]);
 
   const badgeStyle = useAnimatedStyle(() => ({ width: width.value, opacity: opacity.value }));
 
@@ -548,9 +551,9 @@ export default function SpaceScreen() {
     if (!selected) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     launchClone(selected.id);
-    const target = clones.find(c => c.id === selected.id) ?? selected;
+    // Bug fix: use selected directly with status override instead of clones.find (read-after-write race)
+    setLaunchingClone({ ...selected, status: "running", lastOpened: Date.now() });
     setSelected(null);
-    setLaunchingClone({ ...target, status: "running", lastOpened: Date.now() });
   };
 
   const handleStop = () => {

@@ -62,7 +62,7 @@ function StorageBar({ label, color, usedMb, totalMb }: { label: string; color: s
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const { settings, setSettings, clones, totalStorageMb, spaceEnabled } = useSpace();
+  const { settings, setSettings, clones, totalStorageMb, spaceEnabled, removeAllClones } = useSpace();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const update = (patch: Partial<SpaceSettings>) => setSettings({ ...settings, ...patch });
@@ -71,6 +71,7 @@ export default function SettingsScreen() {
 
   const confirmClearData = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    removeAllClones();
     setShowClearConfirm(false);
   };
 
@@ -239,7 +240,7 @@ export default function SettingsScreen() {
           <View style={styles.divider} />
           <InfoRow label="Multi-Account" value="Supported" highlight />
           <View style={styles.divider} />
-          <InfoRow label="Root Access" value={settings.rootEnabled ? "Enabled" : "Disabled"} highlight={settings.rootEnabled} />
+          <InfoRow label="Root Access" value={settings.rootEnabled ? "Enabled" : "Disabled"} highlight={settings.rootEnabled} highlightColor="#FF9800" />
         </View>
 
         <View style={styles.howItWorksCard}>
@@ -278,11 +279,11 @@ export default function SettingsScreen() {
   );
 }
 
-function InfoRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+function InfoRow({ label, value, highlight, highlightColor }: { label: string; value: string; highlight?: boolean; highlightColor?: string }) {
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoRowLabel}>{label}</Text>
-      <Text style={[styles.infoRowValue, highlight && { color: C.success }]}>{value}</Text>
+      <Text style={[styles.infoRowValue, highlight && { color: highlightColor ?? C.success }]}>{value}</Text>
     </View>
   );
 }

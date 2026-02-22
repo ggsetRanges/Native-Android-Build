@@ -1,49 +1,24 @@
 import React from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  Platform,
-  Switch,
-  Alert,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, Switch, Alert,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { useVM, ContainerConfig } from "@/context/VMContext";
+import { useSpace, SpaceSettings } from "@/context/VMContext";
 
 const C = Colors.dark;
 
-const ANDROID_VERSIONS = [
-  { label: "Android 14 (API 34)", version: "14", sdk: 34 },
-  { label: "Android 13 (API 33)", version: "13", sdk: 33 },
-  { label: "Android 12 (API 32)", version: "12", sdk: 32 },
-  { label: "Android 11 (API 30)", version: "11", sdk: 30 },
-];
-
-const CPU_OPTIONS = [1, 2, 4];
-const MEMORY_OPTIONS = [512, 1024, 2048];
-const STORAGE_OPTIONS = [1024, 2048, 4096, 8192];
+function SectionHeader({ title }: { title: string }) {
+  return <Text style={styles.sectionTitle}>{title}</Text>;
+}
 
 function ToggleRow({
-  label,
-  description,
-  value,
-  onChange,
-  icon,
-  accentColor = C.accent,
-  danger = false,
+  label, description, value, onChange, icon, accentColor = C.accent, danger = false,
 }: {
-  label: string;
-  description?: string;
-  value: boolean;
-  onChange: (v: boolean) => void;
-  icon: string;
-  accentColor?: string;
-  danger?: boolean;
+  label: string; description?: string; value: boolean; onChange: (v: boolean) => void;
+  icon: string; accentColor?: string; danger?: boolean;
 }) {
   const color = danger ? C.danger : accentColor;
   return (
@@ -57,11 +32,8 @@ function ToggleRow({
       </View>
       <Switch
         value={value}
-        onValueChange={(v) => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          onChange(v);
-        }}
-        trackColor={{ false: C.surfaceElevated, true: `${color}30` }}
+        onValueChange={(v) => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); onChange(v); }}
+        trackColor={{ false: C.surfaceElevated, true: `${color}35` }}
         thumbColor={value ? color : C.textMuted}
         ios_backgroundColor={C.surfaceElevated}
       />
@@ -69,220 +41,182 @@ function ToggleRow({
   );
 }
 
-function SegmentedPicker<T extends string | number>({
-  options,
-  value,
-  onChange,
-  renderLabel,
-}: {
-  options: T[];
-  value: T;
-  onChange: (v: T) => void;
-  renderLabel: (v: T) => string;
-}) {
+function StorageBar({ label, color, usedMb, totalMb }: { label: string; color: string; usedMb: number; totalMb: number }) {
+  const pct = Math.min(1, usedMb / totalMb);
   return (
-    <View style={styles.segmented}>
-      {options.map((opt) => {
-        const active = opt === value;
-        return (
-          <Pressable
-            key={String(opt)}
-            style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              onChange(opt);
-            }}
-          >
-            <Text style={[styles.segmentText, active && { color: C.accent }]}>{renderLabel(opt)}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={styles.storageBarRow}>
+      <View style={styles.storageBarHeader}>
+        <View style={styles.storageBarLeft}>
+          <View style={[styles.storageBarDot, { backgroundColor: color }]} />
+          <Text style={styles.storageBarLabel}>{label}</Text>
+        </View>
+        <Text style={styles.storageBarValue}>{usedMb.toFixed(0)} MB</Text>
+      </View>
+      <View style={styles.storageTrack}>
+        <View style={[styles.storageFill, { width: `${pct * 100}%`, backgroundColor: color }]} />
+      </View>
     </View>
   );
 }
 
-function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <View style={{ marginBottom: 10 }}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.sectionSub}>{subtitle}</Text> : null}
-    </View>
-  );
-}
-
-export default function ContainerScreen() {
+export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const { containerConfig, setContainerConfig, apps, totalStorageUsedMb, containerRunning } = useVM();
+  const { settings, setSettings, clones, totalStorageMb, spaceEnabled } = useSpace();
 
-  const update = (patch: Partial<ContainerConfig>) => {
-    setContainerConfig({ ...containerConfig, ...patch });
+  const update = (patch: Partial<SpaceSettings>) => setSettings({ ...settings, ...patch });
+
+  const handleClearData = () => {
+    Alert.alert(
+      "Clear All Clone Data",
+      "This will permanently erase all storage data for every cloned app. Their accounts will be logged out.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Clear All", style: "destructive", onPress: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning) },
+      ]
+    );
   };
 
-  const handleAndroidVersion = (opt: typeof ANDROID_VERSIONS[0]) => {
-    if (containerRunning) {
-      Alert.alert("Container Running", "Stop the container before changing the Android version.");
-      return;
-    }
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    update({ androidVersion: opt.version, sdk: opt.sdk });
-  };
-
-  const storageUsedPct = Math.min(1, totalStorageUsedMb / containerConfig.storageQuotaMb);
+  const uniqueApps = [...new Map(clones.map((c) => [c.sourcePackage, c])).values()];
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.title}>Container</Text>
-            <Text style={styles.subtitle}>Sandbox environment configuration</Text>
+            <Text style={styles.title}>Space Settings</Text>
+            <Text style={styles.subtitle}>Virtual environment configuration</Text>
           </View>
-        </View>
-
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryRow}>
-            <SummaryCell label="Android" value={`v${containerConfig.androidVersion}`} icon="logo-android" />
-            <SummaryCell label="CPU Cores" value={String(containerConfig.cpuCores)} icon="hardware-chip-outline" />
-            <SummaryCell label="RAM Limit" value={`${containerConfig.memoryLimitMb >= 1024 ? (containerConfig.memoryLimitMb / 1024).toFixed(0) + " GB" : containerConfig.memoryLimitMb + " MB"}`} icon="server-outline" />
-          </View>
-          <View style={styles.summaryDivider} />
-          <View style={styles.storageMeter}>
-            <View style={styles.storageMeterHeader}>
-              <Text style={styles.storageMeterLabel}>Storage</Text>
-              <Text style={styles.storageMeterValue}>
-                {totalStorageUsedMb.toFixed(0)} MB / {containerConfig.storageQuotaMb >= 1024 ? (containerConfig.storageQuotaMb / 1024) + " GB" : containerConfig.storageQuotaMb + " MB"}
-              </Text>
-            </View>
-            <View style={styles.storageTrack}>
-              <View style={[styles.storageFill, { width: `${storageUsedPct * 100}%`, backgroundColor: storageUsedPct > 0.85 ? C.danger : C.accent }]} />
-            </View>
-            <Text style={styles.storageSub}>{apps.length} app{apps.length !== 1 ? "s" : ""} installed</Text>
-          </View>
-        </View>
-
-        <SectionHeader title="Android Version" subtitle="Requires container restart to apply" />
-        <View style={styles.card}>
-          {ANDROID_VERSIONS.map((opt, i) => {
-            const active = containerConfig.androidVersion === opt.version;
-            return (
-              <React.Fragment key={opt.version}>
-                <Pressable style={styles.versionRow} onPress={() => handleAndroidVersion(opt)}>
-                  <View style={[styles.versionRadio, active && styles.versionRadioActive]} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.versionLabel, active && { color: C.accent }]}>{opt.label}</Text>
-                  </View>
-                  {active && <Ionicons name="checkmark" size={16} color={C.accent} />}
-                </Pressable>
-                {i < ANDROID_VERSIONS.length - 1 && <View style={styles.divider} />}
-              </React.Fragment>
-            );
-          })}
-        </View>
-
-        <SectionHeader title="Resources" />
-        <View style={styles.card}>
-          <View style={styles.resourceRow}>
-            <Text style={styles.resourceLabel}>CPU Cores</Text>
-            <SegmentedPicker
-              options={CPU_OPTIONS}
-              value={containerConfig.cpuCores}
-              onChange={(v) => update({ cpuCores: v as number })}
-              renderLabel={(v) => String(v)}
-            />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.resourceRow}>
-            <Text style={styles.resourceLabel}>RAM Limit</Text>
-            <SegmentedPicker
-              options={MEMORY_OPTIONS}
-              value={containerConfig.memoryLimitMb}
-              onChange={(v) => update({ memoryLimitMb: v as number })}
-              renderLabel={(v) => v >= 1024 ? `${v / 1024}G` : `${v}M`}
-            />
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.resourceRow}>
-            <Text style={styles.resourceLabel}>Storage Quota</Text>
-            <SegmentedPicker
-              options={STORAGE_OPTIONS}
-              value={containerConfig.storageQuotaMb}
-              onChange={(v) => update({ storageQuotaMb: v as number })}
-              renderLabel={(v) => v >= 1024 ? `${v / 1024}G` : `${v}M`}
-            />
-          </View>
-        </View>
-
-        <SectionHeader title="Isolation & Spoofing" />
-        <View style={styles.card}>
-          <ToggleRow
-            label="Network Isolation"
-            description="Block sandbox from accessing host network stack"
-            value={containerConfig.isolateNetwork}
-            onChange={(v) => update({ isolateNetwork: v })}
-            icon="shield-outline"
-          />
-          <View style={styles.divider} />
-          <ToggleRow
-            label="Fake GPS"
-            description="Override location APIs with spoofed coordinates"
-            value={containerConfig.fakeGps}
-            onChange={(v) => update({ fakeGps: v })}
-            icon="location-outline"
-            accentColor={C.warning}
-          />
-          <View style={styles.divider} />
-          <ToggleRow
-            label="Camera Interception"
-            description="Redirect Camera1/2/X API calls to virtual feed"
-            value={containerConfig.interceptCamera}
-            onChange={(v) => update({ interceptCamera: v })}
-            icon="camera-outline"
-          />
-          <View style={styles.divider} />
-          <ToggleRow
-            label="Custom User-Agent"
-            description="Override Dalvik/WebView user-agent string"
-            value={containerConfig.customUseragent}
-            onChange={(v) => update({ customUseragent: v })}
-            icon="globe-outline"
-          />
-        </View>
-
-        <SectionHeader title="Advanced" />
-        <View style={styles.card}>
-          <ToggleRow
-            label="Root Emulation"
-            description="Expose /system/bin/su to sandboxed apps"
-            value={containerConfig.rootEmulation}
-            onChange={(v) => update({ rootEmulation: v })}
-            icon="key-outline"
-            danger
-          />
-          <View style={styles.divider} />
-          <ToggleRow
-            label="Xposed Framework"
-            description="Enable Xposed/LSPosed hook layer"
-            value={containerConfig.xposedFramework}
-            onChange={(v) => update({ xposedFramework: v })}
-            icon="git-branch-outline"
-            danger
-          />
-        </View>
-
-        {containerConfig.customUseragent && (
-          <View style={styles.uaBox}>
-            <Text style={styles.uaLabel}>Current User-Agent</Text>
-            <Text style={styles.uaText}>{containerConfig.useragent}</Text>
-          </View>
-        )}
-
-        <View style={styles.infoCard}>
-          <View style={styles.infoRow}>
-            <Ionicons name="information-circle-outline" size={14} color={C.textSecondary} />
-            <Text style={styles.infoText}>
-              This sandbox uses a userspace container (no root required). Apps are installed in an isolated environment and cannot access host system data.
+          <View style={[styles.statusBadge, spaceEnabled && styles.statusBadgeOn]}>
+            <View style={[styles.statusDot, { backgroundColor: spaceEnabled ? C.success : C.textMuted }]} />
+            <Text style={[styles.statusText, { color: spaceEnabled ? C.success : C.textSecondary }]}>
+              {spaceEnabled ? "Running" : "Stopped"}
             </Text>
+          </View>
+        </View>
+
+        <SectionHeader title="Virtual Space" />
+        <View style={styles.card}>
+          <ToggleRow
+            label="Auto-Start"
+            description="Start Virtual Space when device boots"
+            value={settings.autoStart}
+            onChange={(v) => update({ autoStart: v })}
+            icon="power-outline"
+          />
+          <View style={styles.divider} />
+          <ToggleRow
+            label="Data Isolation"
+            description="Each clone has completely separate storage, preventing data cross-contamination"
+            value={settings.dataIsolation}
+            onChange={(v) => update({ dataIsolation: v })}
+            icon="server-outline"
+          />
+          <View style={styles.divider} />
+          <ToggleRow
+            label="Notification Mirror"
+            description="Receive notifications from all cloned apps independently"
+            value={settings.notificationMirror}
+            onChange={(v) => update({ notificationMirror: v })}
+            icon="notifications-outline"
+            accentColor="#FFB347"
+          />
+        </View>
+
+        <SectionHeader title="Privacy" />
+        <View style={styles.card}>
+          <ToggleRow
+            label="Global Stealth Mode"
+            description="Hide all cloned app icons from your device launcher"
+            value={settings.stealthMode}
+            onChange={(v) => update({ stealthMode: v })}
+            icon="eye-off-outline"
+          />
+          <View style={styles.divider} />
+          <ToggleRow
+            label="Lock Virtual Space"
+            description="Require biometric or PIN to open Virtual Space"
+            value={settings.lockEnabled}
+            onChange={(v) => update({ lockEnabled: v })}
+            icon="lock-closed-outline"
+          />
+          {settings.lockEnabled && (
+            <>
+              <View style={styles.divider} />
+              <View style={styles.lockTypeRow}>
+                <Text style={styles.lockTypeLabel}>Lock Type</Text>
+                <View style={styles.lockTypePills}>
+                  {(["face", "fingerprint", "pin"] as SpaceSettings["lockType"][]).map((t) => (
+                    <Pressable
+                      key={t}
+                      style={[styles.lockTypePill, settings.lockType === t && styles.lockTypePillActive]}
+                      onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); update({ lockType: t }); }}
+                    >
+                      <Ionicons
+                        name={t === "face" ? "scan-outline" : t === "fingerprint" ? "finger-print-outline" : "keypad-outline"}
+                        size={13}
+                        color={settings.lockType === t ? C.accent : C.textSecondary}
+                      />
+                      <Text style={[styles.lockTypePillText, settings.lockType === t && { color: C.accent }]}>
+                        {t === "face" ? "Face" : t === "fingerprint" ? "Fingerprint" : "PIN"}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            </>
+          )}
+        </View>
+
+        <SectionHeader title="Storage" />
+        <View style={styles.card}>
+          <View style={styles.storageSummary}>
+            <View style={styles.storageSummaryLeft}>
+              <Text style={styles.storageTotalValue}>{totalStorageMb.toFixed(0)} MB</Text>
+              <Text style={styles.storageTotalLabel}>Total used across {clones.length} clone{clones.length !== 1 ? "s" : ""}</Text>
+            </View>
+            <Ionicons name="folder-outline" size={28} color={C.textMuted} />
+          </View>
+          {uniqueApps.length > 0 && (
+            <>
+              <View style={styles.divider} />
+              <View style={styles.storageBars}>
+                {uniqueApps.map((app) => {
+                  const appTotal = clones.filter((c) => c.sourcePackage === app.sourcePackage).reduce((s, c) => s + c.storageUsedMb, 0);
+                  return (
+                    <StorageBar key={app.sourcePackage} label={app.sourceLabel} color={app.color} usedMb={appTotal} totalMb={totalStorageMb || 100} />
+                  );
+                })}
+              </View>
+            </>
+          )}
+          <View style={styles.divider} />
+          <Pressable style={styles.clearDataBtn} onPress={handleClearData}>
+            <Ionicons name="trash-outline" size={14} color={C.danger} />
+            <Text style={styles.clearDataText}>Clear All Clone Data</Text>
+          </Pressable>
+        </View>
+
+        <SectionHeader title="About" />
+        <View style={styles.card}>
+          <InfoRow label="Engine" value="VirtuSpace v3.1.0" />
+          <View style={styles.divider} />
+          <InfoRow label="Clones" value={String(clones.length)} />
+          <View style={styles.divider} />
+          <InfoRow label="Isolation" value={settings.dataIsolation ? "Full (userspace)" : "Partial"} />
+          <View style={styles.divider} />
+          <InfoRow label="Multi-Account" value="Supported" highlight />
+          <View style={styles.divider} />
+          <InfoRow label="Root Required" value="No" highlight />
+        </View>
+
+        <View style={styles.howItWorksCard}>
+          <Text style={styles.howItWorksTitle}>How Virtual Space Works</Text>
+          <View style={styles.howItWorksList}>
+            <HowItWorksItem icon="copy-outline" text="Creates an isolated copy of any app with its own account and data" />
+            <HowItWorksItem icon="shield-checkmark-outline" text="Data isolation prevents cross-contamination between clones" />
+            <HowItWorksItem icon="people-outline" text="Multi-account support: run two WhatsApps, two Instagrams, and more" />
+            <HowItWorksItem icon="eye-off-outline" text="Stealth mode hides cloned apps from your main launcher" />
           </View>
         </View>
       </ScrollView>
@@ -290,12 +224,20 @@ export default function ContainerScreen() {
   );
 }
 
-function SummaryCell({ label, value, icon }: { label: string; value: string; icon: string }) {
+function InfoRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <View style={styles.summaryCell}>
-      <Ionicons name={icon as any} size={13} color={C.textSecondary} />
-      <Text style={styles.summaryCellValue}>{value}</Text>
-      <Text style={styles.summaryCellLabel}>{label}</Text>
+    <View style={styles.infoRow}>
+      <Text style={styles.infoRowLabel}>{label}</Text>
+      <Text style={[styles.infoRowValue, highlight && { color: C.success }]}>{value}</Text>
+    </View>
+  );
+}
+
+function HowItWorksItem({ icon, text }: { icon: string; text: string }) {
+  return (
+    <View style={styles.howItem}>
+      <Ionicons name={icon as any} size={14} color={C.accent} style={{ marginTop: 1 }} />
+      <Text style={styles.howItemText}>{text}</Text>
     </View>
   );
 }
@@ -303,45 +245,48 @@ function SummaryCell({ label, value, icon }: { label: string; value: string; ico
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   scroll: { paddingHorizontal: 18, paddingBottom: 120 },
-  header: { marginTop: 8, marginBottom: 20 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginTop: 8, marginBottom: 20 },
   title: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 26, color: C.text, letterSpacing: -0.5 },
   subtitle: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  summaryCard: { backgroundColor: C.card, borderRadius: 18, borderWidth: 1, borderColor: C.cardBorder, marginBottom: 24, padding: 16 },
-  summaryRow: { flexDirection: "row", justifyContent: "space-around" },
-  summaryCell: { alignItems: "center", gap: 4 },
-  summaryCellValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 18, color: C.text },
-  summaryCellLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
-  summaryDivider: { height: 1, backgroundColor: C.cardBorder, marginVertical: 14 },
-  storageMeter: { gap: 6 },
-  storageMeterHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  storageMeterLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.textSecondary },
-  storageMeterValue: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.text },
-  storageTrack: { height: 5, backgroundColor: C.surfaceElevated, borderRadius: 3, overflow: "hidden" },
-  storageFill: { height: 5, borderRadius: 3 },
-  storageSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
-  sectionTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1 },
-  sectionSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted, marginTop: 2 },
+  statusBadge: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: C.cardBorder, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: C.card },
+  statusBadgeOn: { borderColor: "rgba(0,230,118,0.35)", backgroundColor: "rgba(0,230,118,0.07)" },
+  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+  statusText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12 },
+  sectionTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10, marginTop: 4 },
   card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, overflow: "hidden", marginBottom: 20 },
   divider: { height: 1, backgroundColor: C.cardBorder },
-  versionRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 14, gap: 12 },
-  versionRadio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: C.textMuted },
-  versionRadioActive: { borderColor: C.accent, backgroundColor: C.accent },
-  versionLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 14, color: C.text },
-  resourceRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 13, gap: 12 },
-  resourceLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 13, color: C.text, flex: 1 },
-  segmented: { flexDirection: "row", backgroundColor: C.surfaceElevated, borderRadius: 10, overflow: "hidden", borderWidth: 1, borderColor: C.cardBorder },
-  segmentBtn: { paddingHorizontal: 12, paddingVertical: 7, alignItems: "center", justifyContent: "center" },
-  segmentBtnActive: { backgroundColor: C.accentGlow },
-  segmentText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary },
-  toggleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 13, gap: 12 },
+  toggleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 14, gap: 12 },
   toggleIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
   toggleInfo: { flex: 1 },
   toggleLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.text },
-  toggleDesc: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted, marginTop: 1 },
-  uaBox: { backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.cardBorder, padding: 14, marginBottom: 20, gap: 6 },
-  uaLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 11, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8 },
-  uaText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.accent, lineHeight: 17 },
-  infoCard: { backgroundColor: "rgba(0,212,255,0.05)", borderRadius: 14, borderWidth: 1, borderColor: "rgba(0,212,255,0.15)", padding: 14, marginBottom: 8 },
-  infoRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
-  infoText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, flex: 1, lineHeight: 18 },
+  toggleDesc: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted, marginTop: 2, lineHeight: 15 },
+  lockTypeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 13 },
+  lockTypeLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 13, color: C.textSecondary },
+  lockTypePills: { flexDirection: "row", gap: 6 },
+  lockTypePill: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.cardBorder, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: C.surfaceElevated },
+  lockTypePillActive: { borderColor: "rgba(0,212,255,0.4)", backgroundColor: C.accentGlow },
+  lockTypePillText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 11, color: C.textSecondary },
+  storageSummary: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 14 },
+  storageSummaryLeft: { gap: 2 },
+  storageTotalValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 22, color: C.text },
+  storageTotalLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary },
+  storageBars: { paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
+  storageBarRow: { gap: 5 },
+  storageBarHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  storageBarLeft: { flexDirection: "row", alignItems: "center", gap: 6 },
+  storageBarDot: { width: 8, height: 8, borderRadius: 4 },
+  storageBarLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.text },
+  storageBarValue: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.textSecondary },
+  storageTrack: { height: 4, backgroundColor: C.surfaceElevated, borderRadius: 2, overflow: "hidden" },
+  storageFill: { height: 4, borderRadius: 2 },
+  clearDataBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingVertical: 14 },
+  clearDataText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.danger },
+  infoRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 13 },
+  infoRowLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textSecondary },
+  infoRowValue: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 13, color: C.text },
+  howItWorksCard: { backgroundColor: C.accentGlow, borderRadius: 16, borderWidth: 1, borderColor: "rgba(0,212,255,0.2)", padding: 16, marginBottom: 8 },
+  howItWorksTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 14, color: C.accent, marginBottom: 12 },
+  howItWorksList: { gap: 10 },
+  howItem: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  howItemText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, flex: 1, lineHeight: 18 },
 });

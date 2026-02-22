@@ -1,112 +1,147 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  Pressable,
-  Platform,
-  FlatList,
-  Alert,
-  Modal,
-  ScrollView,
+  View, Text, StyleSheet, Pressable, Platform,
+  FlatList, Alert, Modal, ScrollView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSequence,
-  withTiming,
-  withSpring,
-  FadeIn,
-  FadeOut,
+  useSharedValue, useAnimatedStyle,
+  withSequence, withTiming, withSpring, withRepeat,
+  Easing,
 } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { useVM, SandboxedApp } from "@/context/VMContext";
+import { useSpace, ClonedApp } from "@/context/VMContext";
 
 const C = Colors.dark;
 
-function AppIcon({ color, label }: { color: string; label: string }) {
-  const letter = label.charAt(0).toUpperCase();
+function timeAgo(ts?: number) {
+  if (!ts) return "Never";
+  const diff = Date.now() - ts;
+  if (diff < 60000) return "Just now";
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return `${Math.floor(diff / 86400000)}d ago`;
+}
+
+function AppAvatar({ color, label, size = 52 }: { color: string; label: string; size?: number }) {
   return (
-    <View style={[styles.appIconBg, { backgroundColor: color + "22", borderColor: color + "44" }]}>
-      <Text style={[styles.appIconLetter, { color }]}>{letter}</Text>
+    <View style={[styles.avatar, { width: size, height: size, borderRadius: size * 0.26, backgroundColor: color + "22", borderColor: color + "50" }]}>
+      <Text style={[styles.avatarLetter, { color, fontSize: size * 0.42 }]}>{label.charAt(0)}</Text>
     </View>
   );
 }
 
-function StatusDot({ status }: { status: SandboxedApp["status"] }) {
-  const color =
-    status === "running" ? C.success : status === "suspended" ? C.warning : status === "failed" ? C.danger : C.textMuted;
-  return <View style={[styles.statusDot, { backgroundColor: color }]} />;
+function RunningRing({ active }: { active: boolean }) {
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (active) {
+      scale.value = withRepeat(withSequence(withTiming(1.5, { duration: 1000, easing: Easing.out(Easing.ease) }), withTiming(1, { duration: 0 })), -1, false);
+      opacity.value = withRepeat(withSequence(withTiming(0.6, { duration: 100 }), withTiming(0, { duration: 900 })), -1, false);
+    } else {
+      scale.value = withTiming(1);
+      opacity.value = withTiming(0);
+    }
+  }, [active]);
+
+  const ringStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
+
+  if (!active) return null;
+  return <Animated.View style={[styles.runningRing, ringStyle]} />;
 }
 
-function AppCard({
-  app,
-  onPress,
-  onLongPress,
-}: {
-  app: SandboxedApp;
-  onPress: () => void;
-  onLongPress: () => void;
-}) {
+function CloneCard({ clone, onPress }: { clone: ClonedApp; onPress: () => void }) {
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const isRunning = clone.status === "running";
 
   const handlePress = () => {
-    scale.value = withSequence(withTiming(0.93, { duration: 80 }), withSpring(1, { damping: 12 }));
+    scale.value = withSequence(withTiming(0.94, { duration: 70 }), withSpring(1, { damping: 14 }));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     onPress();
   };
 
-  const statusLabel =
-    app.status === "running" ? "Running" : app.status === "suspended" ? "Suspended" : app.status === "failed" ? "Failed" : "Installed";
-
   return (
-    <Animated.View style={animStyle}>
-      <Pressable style={styles.appCard} onPress={handlePress} onLongPress={onLongPress}>
-        <AppIcon color={app.color} label={app.label} />
-        <View style={styles.appCardInfo}>
-          <View style={styles.appCardTitleRow}>
-            <Text style={styles.appCardLabel} numberOfLines={1}>{app.label}</Text>
-            <StatusDot status={app.status} />
+    <Animated.View style={[styles.cloneCard, animStyle, isRunning && styles.cloneCardActive]}>
+      <Pressable style={styles.cloneCardInner} onPress={handlePress}>
+        <View style={styles.cloneCardTop}>
+          <View style={{ position: "relative" }}>
+            <RunningRing active={isRunning} />
+            <AppAvatar color={clone.color} label={clone.sourceLabel} />
           </View>
-          <Text style={styles.appCardPkg} numberOfLines={1}>{app.packageName}</Text>
-          <View style={styles.appCardMeta}>
-            <Text style={styles.appCardMetaText}>v{app.versionName}</Text>
-            <Text style={styles.appCardMetaDot}>·</Text>
-            <Text style={styles.appCardMetaText}>{app.apkSizeMb.toFixed(1)} MB</Text>
-            <Text style={styles.appCardMetaDot}>·</Text>
-            <Text style={[styles.appCardMetaText, { color: app.status === "running" ? C.success : app.status === "suspended" ? C.warning : C.textMuted }]}>
-              {statusLabel}
-            </Text>
-          </View>
+          {clone.stealthMode && (
+            <View style={styles.stealthBadge}>
+              <Ionicons name="eye-off" size={9} color={C.textMuted} />
+            </View>
+          )}
+          {isRunning && (
+            <View style={styles.runningBadge}>
+              <View style={styles.runningDot} />
+            </View>
+          )}
         </View>
-        <Ionicons name="chevron-forward" size={16} color={C.textMuted} />
+        <Text style={styles.cloneCardLabel} numberOfLines={1}>{clone.sourceLabel}</Text>
+        <View style={[styles.accountPill, { borderColor: clone.color + "50" }]}>
+          <Text style={[styles.accountPillText, { color: clone.color }]}>{clone.accountLabel}</Text>
+        </View>
+        <Text style={styles.cloneCardMeta}>{timeAgo(clone.lastOpened)}</Text>
       </Pressable>
     </Animated.View>
   );
 }
 
-function AppDetailModal({
-  app,
-  visible,
-  onClose,
-  onLaunch,
-  onStop,
-  onUninstall,
-  containerRunning,
+function EngineOffState({ onStart }: { onStart: () => void }) {
+  const pulse = useSharedValue(1);
+  useEffect(() => {
+    pulse.value = withRepeat(withSequence(withTiming(1.06, { duration: 1200 }), withTiming(1, { duration: 1200 })), -1, false);
+  }, []);
+  const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
+
+  return (
+    <View style={styles.engineOff}>
+      <Animated.View style={[styles.engineOffOrb, pulseStyle]}>
+        <Ionicons name="layers-outline" size={36} color={C.accent} />
+      </Animated.View>
+      <Text style={styles.engineOffTitle}>Virtual Space is offline</Text>
+      <Text style={styles.engineOffSub}>Start the engine to run your cloned apps in an isolated environment with separate accounts and data</Text>
+      <Pressable style={styles.engineOffBtn} onPress={onStart}>
+        <Ionicons name="power" size={16} color={C.bg} />
+        <Text style={styles.engineOffBtnText}>Start Virtual Space</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function EmptyClones() {
+  return (
+    <View style={styles.emptyClones}>
+      <Ionicons name="copy-outline" size={44} color={C.textMuted} />
+      <Text style={styles.emptyClonesTitle}>No apps cloned yet</Text>
+      <Text style={styles.emptyClonesSub}>Go to Clone tab to duplicate your apps with separate accounts</Text>
+      <Pressable style={styles.emptyClonesBtn} onPress={() => router.push("/(tabs)/install")}>
+        <Text style={styles.emptyClonesBtnText}>Clone your first app</Text>
+        <Ionicons name="arrow-forward" size={14} color={C.accent} />
+      </Pressable>
+    </View>
+  );
+}
+
+function CloneDetailModal({
+  clone, visible, onClose, onLaunch, onStop, onRemove, onStealthToggle, spaceEnabled,
 }: {
-  app: SandboxedApp | null;
-  visible: boolean;
-  onClose: () => void;
-  onLaunch: () => void;
-  onStop: () => void;
-  onUninstall: () => void;
-  containerRunning: boolean;
+  clone: ClonedApp | null; visible: boolean; onClose: () => void;
+  onLaunch: () => void; onStop: () => void; onRemove: () => void; onStealthToggle: () => void;
+  spaceEnabled: boolean;
 }) {
-  if (!app) return null;
-  const isRunning = app.status === "running";
+  if (!clone) return null;
+  const isRunning = clone.status === "running";
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -115,73 +150,76 @@ function AppDetailModal({
           <View style={styles.modalHandle} />
 
           <View style={styles.modalHeader}>
-            <AppIcon color={app.color} label={app.label} />
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={styles.modalTitle}>{app.label}</Text>
-              <Text style={styles.modalPkg}>{app.packageName}</Text>
+            <AppAvatar color={clone.color} label={clone.sourceLabel} size={56} />
+            <View style={styles.modalHeaderInfo}>
+              <Text style={styles.modalTitle}>{clone.sourceLabel}</Text>
+              <View style={[styles.accountPill, { borderColor: clone.color + "60", alignSelf: "flex-start" }]}>
+                <Text style={[styles.accountPillText, { color: clone.color }]}>{clone.accountLabel}</Text>
+              </View>
+              <Text style={styles.modalPkg}>{clone.sourcePackage}</Text>
             </View>
-            <Pressable onPress={onClose} style={styles.modalClose}>
-              <Ionicons name="close" size={20} color={C.textSecondary} />
+            <Pressable style={styles.modalClose} onPress={onClose}>
+              <Ionicons name="close" size={18} color={C.textSecondary} />
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-            <View style={styles.modalSection}>
-              <View style={styles.infoGrid}>
-                <InfoCell label="Version" value={app.versionName} />
-                <InfoCell label="Target SDK" value={String(app.targetSdk)} />
-                <InfoCell label="Min SDK" value={String(app.minSdk)} />
-                <InfoCell label="APK Size" value={`${app.apkSizeMb.toFixed(1)} MB`} />
-                {app.status === "running" && app.memoryMb && (
-                  <InfoCell label="Memory" value={`${app.memoryMb} MB`} />
-                )}
-                {app.status === "running" && app.pid && (
-                  <InfoCell label="PID" value={String(app.pid)} />
-                )}
-              </View>
-            </View>
+          <View style={styles.modalInfoGrid}>
+            <ModalInfoCell label="Status" value={isRunning ? "Running" : clone.status === "suspended" ? "Suspended" : "Idle"} highlight={isRunning} />
+            <ModalInfoCell label="Storage" value={`${clone.storageUsedMb.toFixed(1)} MB`} />
+            <ModalInfoCell label="Account" value={`#${clone.accountNum}`} />
+            <ModalInfoCell label="Opened" value={timeAgo(clone.lastOpened)} />
+          </View>
 
-            <View style={styles.modalSection}>
-              <Text style={styles.modalSectionTitle}>Permissions</Text>
-              <View style={styles.permissionsWrap}>
-                {app.permissions.map((p) => (
-                  <View key={p} style={styles.permChip}>
-                    <Ionicons name="shield-checkmark-outline" size={10} color={C.warning} />
-                    <Text style={styles.permText}>{p}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
+          <View style={styles.modalDivider} />
 
-            <View style={styles.modalSection}>
-              <Text style={styles.modalSectionTitle}>APK Path</Text>
-              <View style={styles.pathBox}>
-                <Ionicons name="folder-outline" size={13} color={C.accent} />
-                <Text style={styles.pathText} numberOfLines={2}>{app.apkPath}</Text>
+          <View style={styles.modalFeatureRow}>
+            <Pressable style={styles.featureBtn} onPress={onStealthToggle}>
+              <View style={[styles.featureBtnIcon, clone.stealthMode && { backgroundColor: C.accentGlow, borderColor: "rgba(0,212,255,0.3)" }]}>
+                <Ionicons name={clone.stealthMode ? "eye-off" : "eye-outline"} size={18} color={clone.stealthMode ? C.accent : C.textSecondary} />
               </View>
-            </View>
-          </ScrollView>
+              <Text style={styles.featureBtnText}>Stealth</Text>
+              <Text style={[styles.featureBtnSub, { color: clone.stealthMode ? C.accent : C.textMuted }]}>{clone.stealthMode ? "On" : "Off"}</Text>
+            </Pressable>
+
+            <Pressable style={styles.featureBtn} onPress={() => {}}>
+              <View style={styles.featureBtnIcon}>
+                <Ionicons name="notifications-outline" size={18} color={C.textSecondary} />
+              </View>
+              <Text style={styles.featureBtnText}>Alerts</Text>
+              <Text style={[styles.featureBtnSub, { color: clone.notificationsEnabled ? C.success : C.textMuted }]}>
+                {clone.notificationsEnabled ? "On" : "Off"}
+              </Text>
+            </Pressable>
+
+            <Pressable style={styles.featureBtn} onPress={() => {}}>
+              <View style={styles.featureBtnIcon}>
+                <Ionicons name="server-outline" size={18} color={C.textSecondary} />
+              </View>
+              <Text style={styles.featureBtnText}>Storage</Text>
+              <Text style={styles.featureBtnSub}>{clone.storageUsedMb.toFixed(0)} MB</Text>
+            </Pressable>
+          </View>
 
           <View style={styles.modalActions}>
-            {!containerRunning ? (
+            {!spaceEnabled ? (
               <View style={styles.modalWarning}>
                 <Ionicons name="warning-outline" size={13} color={C.warning} />
-                <Text style={styles.modalWarningText}>Start the container to launch apps</Text>
+                <Text style={styles.modalWarningText}>Start Virtual Space to open apps</Text>
               </View>
             ) : isRunning ? (
-              <Pressable style={[styles.modalBtn, styles.modalBtnDanger]} onPress={onStop}>
+              <Pressable style={styles.modalBtnStop} onPress={onStop}>
                 <Ionicons name="stop-circle-outline" size={18} color={C.danger} />
                 <Text style={[styles.modalBtnText, { color: C.danger }]}>Force Stop</Text>
               </Pressable>
             ) : (
-              <Pressable style={[styles.modalBtn, styles.modalBtnPrimary]} onPress={onLaunch}>
-                <Ionicons name="play-circle-outline" size={18} color={C.bg} />
-                <Text style={[styles.modalBtnText, { color: C.bg }]}>Launch in Container</Text>
+              <Pressable style={styles.modalBtnLaunch} onPress={onLaunch}>
+                <Ionicons name="play-circle" size={18} color={C.bg} />
+                <Text style={[styles.modalBtnText, { color: C.bg }]}>Open in Virtual Space</Text>
               </Pressable>
             )}
-            <Pressable style={styles.modalBtnUninstall} onPress={onUninstall}>
-              <Ionicons name="trash-outline" size={16} color={C.danger} />
-              <Text style={[styles.modalBtnText, { color: C.danger, fontSize: 13 }]}>Uninstall</Text>
+            <Pressable style={styles.modalBtnRemove} onPress={onRemove}>
+              <Ionicons name="trash-outline" size={14} color={C.danger} />
+              <Text style={[styles.modalBtnText, { color: C.danger, fontSize: 13 }]}>Remove Clone</Text>
             </Pressable>
           </View>
         </View>
@@ -190,131 +228,100 @@ function AppDetailModal({
   );
 }
 
-function InfoCell({ label, value }: { label: string; value: string }) {
+function ModalInfoCell({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <View style={styles.infoCell}>
-      <Text style={styles.infoCellLabel}>{label}</Text>
-      <Text style={styles.infoCellValue}>{value}</Text>
+    <View style={styles.modalInfoCell}>
+      <Text style={styles.modalInfoLabel}>{label}</Text>
+      <Text style={[styles.modalInfoValue, highlight && { color: C.success }]}>{value}</Text>
     </View>
   );
 }
 
-export default function AppsScreen() {
+export default function SpaceScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const { apps, containerRunning, setContainerRunning, launchApp, stopApp, removeApp, runningApps } = useVM();
-  const [selectedApp, setSelectedApp] = useState<SandboxedApp | null>(null);
+  const { spaceEnabled, setSpaceEnabled, clones, launchClone, stopClone, removeClone, toggleStealth, runningClones } = useSpace();
+  const [selected, setSelected] = useState<ClonedApp | null>(null);
 
-  const toggleContainer = () => {
-    Haptics.impactAsync(containerRunning ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Heavy);
-    setContainerRunning(!containerRunning);
+  const btnScale = useSharedValue(1);
+  const btnStyle = useAnimatedStyle(() => ({ transform: [{ scale: btnScale.value }] }));
+
+  const handleToggle = () => {
+    btnScale.value = withSequence(withTiming(0.93, { duration: 70 }), withSpring(1));
+    Haptics.impactAsync(spaceEnabled ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Heavy);
+    setSpaceEnabled(!spaceEnabled);
   };
 
   const handleLaunch = () => {
-    if (!selectedApp) return;
+    if (!selected) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    launchApp(selectedApp.id);
-    setSelectedApp(null);
+    launchClone(selected.id);
+    setSelected(null);
   };
 
   const handleStop = () => {
-    if (!selectedApp) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    stopApp(selectedApp.id);
-    setSelectedApp(null);
+    if (!selected) return;
+    stopClone(selected.id);
+    setSelected(null);
   };
 
-  const handleUninstall = () => {
-    if (!selectedApp) return;
-    Alert.alert(
-      "Uninstall App",
-      `Remove "${selectedApp.label}" from the container?`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Uninstall",
-          style: "destructive",
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-            removeApp(selectedApp.id);
-            setSelectedApp(null);
-          },
-        },
-      ]
-    );
+  const handleRemove = () => {
+    if (!selected) return;
+    Alert.alert("Remove Clone", `Remove "${selected.sourceLabel} (${selected.accountLabel})" from your Virtual Space? All isolated data will be erased.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Remove", style: "destructive", onPress: () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy); removeClone(selected.id); setSelected(null); } },
+    ]);
   };
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>VirtuSpace</Text>
-          <Text style={styles.subtitle}>{apps.length} app{apps.length !== 1 ? "s" : ""} installed</Text>
-        </View>
-        <Pressable
-          style={[styles.containerToggle, containerRunning && styles.containerToggleActive]}
-          onPress={toggleContainer}
-        >
-          <View style={[styles.containerDot, { backgroundColor: containerRunning ? C.success : C.textMuted }]} />
-          <Text style={[styles.containerToggleText, containerRunning && { color: C.success }]}>
-            {containerRunning ? "Running" : "Stopped"}
+          <Text style={styles.title}>Virtual Space</Text>
+          <Text style={styles.subtitle}>
+            {spaceEnabled
+              ? `${clones.length} clone${clones.length !== 1 ? "s" : ""} · ${runningClones.length} running`
+              : "Isolated multi-account environment"}
           </Text>
-        </Pressable>
+        </View>
+        <Animated.View style={btnStyle}>
+          <Pressable style={[styles.engineToggle, spaceEnabled && styles.engineToggleOn]} onPress={handleToggle}>
+            <Ionicons name={spaceEnabled ? "power" : "power-outline"} size={14} color={spaceEnabled ? C.success : C.textSecondary} />
+            <Text style={[styles.engineToggleText, spaceEnabled && { color: C.success }]}>
+              {spaceEnabled ? "Running" : "Stopped"}
+            </Text>
+          </Pressable>
+        </Animated.View>
       </View>
 
-      {!containerRunning && (
-        <Pressable style={styles.startBanner} onPress={toggleContainer}>
-          <Ionicons name="play-circle" size={22} color={C.accent} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.startBannerTitle}>Container is offline</Text>
-            <Text style={styles.startBannerSub}>Tap to boot the sandbox environment</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={C.accent} />
-        </Pressable>
-      )}
-
-      {runningApps.length > 0 && (
-        <View style={styles.runningBar}>
-          <View style={styles.runningDot} />
-          <Text style={styles.runningBarText}>{runningApps.length} app{runningApps.length !== 1 ? "s" : ""} running in container</Text>
-        </View>
-      )}
-
-      {apps.length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name="apps-outline" size={52} color={C.textMuted} />
-          <Text style={styles.emptyTitle}>No apps installed</Text>
-          <Text style={styles.emptySub}>Go to Install tab to add APKs to your container</Text>
-        </View>
+      {!spaceEnabled ? (
+        <EngineOffState onStart={handleToggle} />
+      ) : clones.length === 0 ? (
+        <EmptyClones />
       ) : (
         <FlatList
-          data={apps}
-          keyExtractor={(a) => a.id}
+          data={clones}
+          keyExtractor={(c) => c.id}
+          numColumns={2}
+          columnWrapperStyle={styles.gridRow}
+          contentContainerStyle={styles.gridContent}
           renderItem={({ item }) => (
-            <AppCard
-              app={item}
-              onPress={() => setSelectedApp(item)}
-              onLongPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                setSelectedApp(item);
-              }}
-            />
+            <CloneCard clone={item} onPress={() => setSelected(item)} />
           )}
-          contentContainerStyle={styles.listContent}
+          scrollEnabled={!!clones.length}
           showsVerticalScrollIndicator={false}
-          scrollEnabled={!!apps.length}
-          ItemSeparatorComponent={() => <View style={styles.sep} />}
         />
       )}
 
-      <AppDetailModal
-        app={selectedApp}
-        visible={!!selectedApp}
-        onClose={() => setSelectedApp(null)}
+      <CloneDetailModal
+        clone={selected}
+        visible={!!selected}
+        onClose={() => setSelected(null)}
         onLaunch={handleLaunch}
         onStop={handleStop}
-        onUninstall={handleUninstall}
-        containerRunning={containerRunning}
+        onRemove={handleRemove}
+        onStealthToggle={() => { if (selected) { toggleStealth(selected.id); setSelected(null); } }}
+        spaceEnabled={spaceEnabled}
       />
     </View>
   );
@@ -322,119 +329,69 @@ export default function AppsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    paddingHorizontal: 18,
-    marginBottom: 14,
-    marginTop: 8,
-  },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", paddingHorizontal: 18, marginTop: 8, marginBottom: 16 },
   title: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 26, color: C.text, letterSpacing: -0.5 },
   subtitle: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  containerToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+  engineToggle: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.cardBorder, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: C.card },
+  engineToggleOn: { borderColor: "rgba(0,230,118,0.35)", backgroundColor: "rgba(0,230,118,0.07)" },
+  engineToggleText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary },
+  gridContent: { paddingHorizontal: 18, paddingBottom: 120 },
+  gridRow: { gap: 12, marginBottom: 12 },
+  cloneCard: {
+    flex: 1,
+    backgroundColor: C.card,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: C.cardBorder,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    backgroundColor: C.card,
+    overflow: "hidden",
   },
-  containerToggleActive: { borderColor: "rgba(0,230,118,0.35)", backgroundColor: "rgba(0,230,118,0.07)" },
-  containerDot: { width: 7, height: 7, borderRadius: 3.5 },
-  containerToggleText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary },
-  startBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginHorizontal: 18,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: "rgba(0,212,255,0.2)",
-    borderRadius: 14,
-    backgroundColor: C.accentGlow,
-    padding: 14,
-  },
-  startBannerTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.text },
-  startBannerSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, marginTop: 1 },
-  runningBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    marginHorizontal: 18,
-    marginBottom: 10,
-    backgroundColor: "rgba(0,230,118,0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(0,230,118,0.2)",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  runningDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: C.success },
-  runningBarText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.success },
-  listContent: { paddingHorizontal: 18, paddingBottom: 120 },
-  sep: { height: 1, backgroundColor: C.cardBorder, marginLeft: 80 },
-  appCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    gap: 14,
-  },
-  appIconBg: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  appIconLetter: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 22 },
-  appCardInfo: { flex: 1, gap: 3 },
-  appCardTitleRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  appCardLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15, color: C.text, flex: 1 },
-  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
-  appCardPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary },
-  appCardMeta: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
-  appCardMetaText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
-  appCardMetaDot: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 40 },
-  emptyTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 18, color: C.textSecondary },
-  emptySub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textMuted, textAlign: "center", lineHeight: 20 },
-  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end" },
-  modalSheet: {
-    backgroundColor: C.surfaceElevated,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderTopColor: C.cardBorder,
-    maxHeight: "85%",
-    paddingBottom: 34,
-  },
-  modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: C.textMuted, alignSelf: "center", marginTop: 12, marginBottom: 8 },
-  modalHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.cardBorder },
-  modalTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 18, color: C.text },
-  modalPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, marginTop: 2 },
-  modalClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.card, alignItems: "center", justifyContent: "center" },
-  modalSection: { paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.cardBorder },
-  modalSectionTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 11, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 10 },
-  infoGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  infoCell: { backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.cardBorder, padding: 10, minWidth: "30%" },
-  infoCellLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
-  infoCellValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 14, color: C.text, marginTop: 2 },
-  permissionsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  permChip: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,179,71,0.1)", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, borderColor: "rgba(255,179,71,0.25)" },
-  permText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 10, color: C.warning },
-  pathBox: { flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.cardBorder, padding: 10 },
-  pathText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, flex: 1 },
-  modalActions: { paddingHorizontal: 20, paddingTop: 16, gap: 10 },
-  modalWarning: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,179,71,0.08)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(255,179,71,0.2)", padding: 13 },
+  cloneCardActive: { borderColor: "rgba(0,230,118,0.3)", backgroundColor: "rgba(0,230,118,0.04)" },
+  cloneCardInner: { padding: 16, alignItems: "center", gap: 6 },
+  cloneCardTop: { position: "relative", marginBottom: 2 },
+  avatar: { borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  avatarLetter: { fontFamily: "SpaceGrotesk_700Bold" },
+  stealthBadge: { position: "absolute", top: -4, right: -4, backgroundColor: C.surfaceElevated, borderRadius: 6, padding: 3, borderWidth: 1, borderColor: C.cardBorder },
+  runningBadge: { position: "absolute", bottom: -2, right: -2, backgroundColor: C.card, borderRadius: 6, padding: 2 },
+  runningDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.success },
+  runningRing: { position: "absolute", inset: -8, borderRadius: 60, borderWidth: 1.5, borderColor: C.success },
+  cloneCardLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 13, color: C.text, textAlign: "center" },
+  accountPill: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  accountPillText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 10 },
+  cloneCardMeta: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
+  engineOff: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40, gap: 14 },
+  engineOffOrb: { width: 88, height: 88, borderRadius: 44, backgroundColor: C.accentGlow, borderWidth: 1, borderColor: "rgba(0,212,255,0.25)", alignItems: "center", justifyContent: "center" },
+  engineOffTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 20, color: C.text, textAlign: "center" },
+  engineOffSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textSecondary, textAlign: "center", lineHeight: 20 },
+  engineOffBtn: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.accent, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 28, marginTop: 6 },
+  engineOffBtnText: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 15, color: C.bg },
+  emptyClones: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 40, gap: 10 },
+  emptyClonesTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 18, color: C.textSecondary },
+  emptyClonesSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textMuted, textAlign: "center", lineHeight: 20 },
+  emptyClonesBtn: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 6 },
+  emptyClonesBtnText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 13, color: C.accent },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.75)", justifyContent: "flex-end" },
+  modalSheet: { backgroundColor: C.surfaceElevated, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderTopWidth: 1, borderTopColor: C.cardBorder, paddingBottom: 34 },
+  modalHandle: { width: 36, height: 4, borderRadius: 2, backgroundColor: C.textMuted, alignSelf: "center", marginTop: 12, marginBottom: 4 },
+  modalHeader: { flexDirection: "row", alignItems: "flex-start", gap: 14, paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: C.cardBorder },
+  modalHeaderInfo: { flex: 1, gap: 5 },
+  modalTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 20, color: C.text },
+  modalPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
+  modalClose: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.card, alignItems: "center", justifyContent: "center" },
+  modalInfoGrid: { flexDirection: "row", paddingHorizontal: 20, paddingVertical: 16, gap: 0 },
+  modalInfoCell: { flex: 1, alignItems: "center", gap: 3 },
+  modalInfoLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
+  modalInfoValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 14, color: C.text },
+  modalDivider: { height: 1, backgroundColor: C.cardBorder, marginHorizontal: 20 },
+  modalFeatureRow: { flexDirection: "row", paddingHorizontal: 20, paddingVertical: 16, gap: 10 },
+  featureBtn: { flex: 1, alignItems: "center", gap: 6 },
+  featureBtnIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: C.card, borderWidth: 1, borderColor: C.cardBorder, alignItems: "center", justifyContent: "center" },
+  featureBtnText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 11, color: C.text },
+  featureBtnSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
+  modalActions: { paddingHorizontal: 20, paddingTop: 4, gap: 10 },
+  modalWarning: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(255,179,71,0.08)", borderRadius: 14, borderWidth: 1, borderColor: "rgba(255,179,71,0.2)", padding: 14 },
   modalWarningText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.warning, flex: 1 },
-  modalBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14 },
-  modalBtnPrimary: { backgroundColor: C.accent },
-  modalBtnDanger: { backgroundColor: "rgba(255,71,87,0.1)", borderWidth: 1, borderColor: "rgba(255,71,87,0.3)" },
+  modalBtnLaunch: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: C.accent, borderRadius: 16, paddingVertical: 14 },
+  modalBtnStop: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: "rgba(255,71,87,0.1)", borderRadius: 16, paddingVertical: 14, borderWidth: 1, borderColor: "rgba(255,71,87,0.3)" },
+  modalBtnRemove: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
   modalBtnText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15 },
-  modalBtnUninstall: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 10 },
 });

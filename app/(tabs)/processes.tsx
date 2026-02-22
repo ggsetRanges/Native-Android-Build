@@ -1,251 +1,178 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Pressable,
-  Platform,
+  View, Text, StyleSheet, Pressable, Platform, FlatList,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
-import { useVM, SandboxedApp } from "@/context/VMContext";
+import { useSpace, ActivityEvent, ActivityType } from "@/context/VMContext";
 
 const C = Colors.dark;
 
-function MiniBar({ value, max, color }: { value: number; max: number; color: string }) {
-  const pct = Math.min(1, value / max);
-  return (
-    <View style={styles.miniBarTrack}>
-      <View style={[styles.miniBarFill, { width: `${pct * 100}%`, backgroundColor: color }]} />
-    </View>
-  );
+type Filter = "all" | "launch" | "notification" | "system";
+
+const TYPE_CONFIG: Record<ActivityType, { icon: string; color: string; label: string }> = {
+  launch: { icon: "play-circle", color: C.success, label: "Launch" },
+  stop: { icon: "stop-circle", color: C.danger, label: "Stop" },
+  notification: { icon: "notifications", color: "#FFB347", label: "Alert" },
+  clone_add: { icon: "copy", color: C.accent, label: "Clone" },
+  clone_remove: { icon: "trash", color: C.danger, label: "Remove" },
+  space_start: { icon: "power", color: C.accent, label: "System" },
+  space_stop: { icon: "power", color: C.textMuted, label: "System" },
+  stealth: { icon: "eye-off", color: C.textSecondary, label: "Stealth" },
+};
+
+function timeAgo(ts: number) {
+  const diff = Date.now() - ts;
+  if (diff < 60000) return "Just now";
+  if (diff < 3600000) return `${Math.floor(diff / 60000)} min ago`;
+  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+  return `${Math.floor(diff / 86400000)}d ago`;
 }
 
-function ProcessRow({ app, onStop }: { app: SandboxedApp; onStop: () => void }) {
-  const [cpu, setCpu] = useState(app.cpuUsage ?? 0);
-  const [mem, setMem] = useState(app.memoryMb ?? 0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCpu((c) => Math.max(0.5, Math.min(30, c + (Math.random() - 0.5) * 3)));
-      setMem((m) => Math.max(40, Math.min(500, m + (Math.random() - 0.5) * 8)));
-    }, 1500);
-    return () => clearInterval(interval);
-  }, []);
-
+function ActivityRow({ event }: { event: ActivityEvent }) {
+  const cfg = TYPE_CONFIG[event.type];
   return (
-    <View style={styles.processRow}>
-      <View style={[styles.processIcon, { backgroundColor: app.color + "22", borderColor: app.color + "44" }]}>
-        <Text style={[styles.processLetter, { color: app.color }]}>{app.label.charAt(0)}</Text>
+    <View style={styles.row}>
+      <View style={[styles.rowDot, { backgroundColor: event.appColor ?? cfg.color }]} />
+      <View style={[styles.rowIconWrap, { backgroundColor: (event.appColor ?? cfg.color) + "18" }]}>
+        <Ionicons name={cfg.icon as any} size={14} color={event.appColor ?? cfg.color} />
       </View>
-      <View style={styles.processInfo}>
-        <View style={styles.processTopRow}>
-          <Text style={styles.processLabel} numberOfLines={1}>{app.label}</Text>
-          <View style={styles.pidBadge}>
-            <Text style={styles.pidText}>PID {app.pid}</Text>
+      <View style={styles.rowContent}>
+        <Text style={styles.rowMessage} numberOfLines={2}>{event.message}</Text>
+        <View style={styles.rowMeta}>
+          <View style={[styles.rowTypePill, { borderColor: (event.appColor ?? cfg.color) + "40" }]}>
+            <Text style={[styles.rowTypeText, { color: event.appColor ?? cfg.color }]}>{cfg.label}</Text>
           </View>
-        </View>
-        <Text style={styles.processPkg} numberOfLines={1}>{app.packageName}</Text>
-        <View style={styles.processMetrics}>
-          <View style={styles.metricCol}>
-            <Text style={styles.metricLabel}>CPU</Text>
-            <MiniBar value={cpu} max={30} color={cpu > 15 ? C.warning : C.accent} />
-            <Text style={styles.metricValue}>{cpu.toFixed(1)}%</Text>
-          </View>
-          <View style={styles.metricCol}>
-            <Text style={styles.metricLabel}>MEM</Text>
-            <MiniBar value={mem} max={512} color={mem > 400 ? C.danger : C.success} />
-            <Text style={styles.metricValue}>{Math.round(mem)} MB</Text>
-          </View>
-        </View>
-      </View>
-      <Pressable style={styles.stopBtn} onPress={onStop}>
-        <Ionicons name="stop-circle-outline" size={26} color={C.danger} />
-      </Pressable>
-    </View>
-  );
-}
-
-function ContainerStats({ cpuTotal, memTotal, memLimit }: { cpuTotal: number; memTotal: number; memLimit: number }) {
-  return (
-    <View style={styles.statsCard}>
-      <View style={styles.statsRow}>
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Container CPU</Text>
-          <Text style={styles.statValue}>{cpuTotal.toFixed(1)}%</Text>
-          <MiniBar value={cpuTotal} max={100} color={C.accent} />
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Container RAM</Text>
-          <Text style={styles.statValue}>{Math.round(memTotal)} MB</Text>
-          <MiniBar value={memTotal} max={memLimit} color={memTotal > memLimit * 0.8 ? C.danger : C.success} />
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Processes</Text>
-          <Text style={styles.statValue}>{Math.max(0, Math.round(cpuTotal / 2) + 3)}</Text>
-          <MiniBar value={Math.max(0, Math.round(cpuTotal / 2) + 3)} max={20} color={C.warning} />
+          <Text style={styles.rowTime}>{timeAgo(event.timestamp)}</Text>
         </View>
       </View>
     </View>
   );
 }
 
-function SystemProcessRow({ name, cpu, mem }: { name: string; cpu: string; mem: string }) {
+function FilterPill({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <View style={styles.sysRow}>
-      <Ionicons name="cog-outline" size={12} color={C.textMuted} style={{ marginRight: 6 }} />
-      <Text style={styles.sysName} numberOfLines={1}>{name}</Text>
-      <Text style={styles.sysCpu}>{cpu}</Text>
-      <Text style={styles.sysMem}>{mem}</Text>
-    </View>
+    <Pressable
+      style={[styles.filterPill, active && styles.filterPillActive]}
+      onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); onPress(); }}
+    >
+      <Text style={[styles.filterPillText, active && { color: C.accent }]}>{label}</Text>
+    </Pressable>
   );
 }
 
-export default function ProcessesScreen() {
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "launch", label: "Launches" },
+  { key: "notification", label: "Notifications" },
+  { key: "system", label: "System" },
+];
+
+export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const { runningApps, stopApp, containerRunning, cpuTotal, memTotal, containerConfig } = useVM();
+  const { activityLog, clearActivity, spaceEnabled, runningClones } = useSpace();
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const filtered = activityLog.filter((e) => {
+    if (filter === "all") return true;
+    if (filter === "launch") return e.type === "launch" || e.type === "stop";
+    if (filter === "notification") return e.type === "notification";
+    if (filter === "system") return ["space_start", "space_stop", "clone_add", "clone_remove", "stealth"].includes(e.type);
+    return true;
+  });
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.title}>Processes</Text>
-            <Text style={styles.subtitle}>Sandbox runtime monitor</Text>
-          </View>
-          <View style={[styles.statusBadge, !containerRunning && { borderColor: C.cardBorder }]}>
-            <View style={[styles.statusDot, { backgroundColor: containerRunning ? C.success : C.textMuted }]} />
-            <Text style={[styles.statusText, { color: containerRunning ? C.success : C.textSecondary }]}>
-              {containerRunning ? "Container up" : "Offline"}
-            </Text>
-          </View>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.title}>Activity</Text>
+          <Text style={styles.subtitle}>Virtual Space event timeline</Text>
         </View>
-
-        {containerRunning && (
-          <>
-            <Text style={styles.sectionTitle}>Container Overview</Text>
-            <ContainerStats
-              cpuTotal={cpuTotal}
-              memTotal={memTotal}
-              memLimit={containerConfig.memoryLimitMb}
-            />
-          </>
+        {activityLog.length > 0 && (
+          <Pressable onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); clearActivity(); }} style={styles.clearBtn}>
+            <Ionicons name="trash-outline" size={14} color={C.textSecondary} />
+            <Text style={styles.clearBtnText}>Clear</Text>
+          </Pressable>
         )}
+      </View>
 
-        <Text style={styles.sectionTitle}>
-          User Apps {runningApps.length > 0 ? `(${runningApps.length} running)` : ""}
-        </Text>
-
-        {!containerRunning ? (
-          <View style={styles.offlineCard}>
-            <Ionicons name="cube-outline" size={36} color={C.textMuted} />
-            <Text style={styles.offlineTitle}>Container is offline</Text>
-            <Text style={styles.offlineSub}>Boot the container from the Apps tab to launch processes</Text>
-          </View>
-        ) : runningApps.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Ionicons name="pulse-outline" size={36} color={C.textMuted} />
-            <Text style={styles.emptyTitle}>No running apps</Text>
-            <Text style={styles.emptySub}>Launch apps from the Apps tab to see them here</Text>
-          </View>
-        ) : (
-          <View style={styles.processList}>
-            {runningApps.map((app, i) => (
-              <React.Fragment key={app.id}>
-                <ProcessRow
-                  app={app}
-                  onStop={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                    stopApp(app.id);
-                  }}
-                />
-                {i < runningApps.length - 1 && <View style={styles.sep} />}
-              </React.Fragment>
+      {spaceEnabled && runningClones.length > 0 && (
+        <View style={styles.liveCard}>
+          <View style={styles.livePulse} />
+          <Text style={styles.liveText}>{runningClones.length} app{runningClones.length !== 1 ? "s" : ""} running live in Virtual Space</Text>
+          <View style={styles.liveAvatars}>
+            {runningClones.slice(0, 3).map((c) => (
+              <View key={c.id} style={[styles.liveAvatar, { backgroundColor: c.color + "30", borderColor: c.color + "60" }]}>
+                <Text style={[styles.liveAvatarText, { color: c.color }]}>{c.sourceLabel.charAt(0)}</Text>
+              </View>
             ))}
           </View>
-        )}
+        </View>
+      )}
 
-        {containerRunning && (
-          <>
-            <Text style={[styles.sectionTitle, { marginTop: 20 }]}>System Daemons</Text>
-            <View style={styles.sysTable}>
-              <View style={styles.sysHeader}>
-                <Text style={[styles.sysHeaderText, { flex: 1 }]}>Process</Text>
-                <Text style={styles.sysHeaderText}>CPU</Text>
-                <Text style={styles.sysHeaderText}>MEM</Text>
-              </View>
-              <SystemProcessRow name="zygote64" cpu="0.1%" mem="12 MB" />
-              <SystemProcessRow name="system_server" cpu="1.4%" mem="88 MB" />
-              <SystemProcessRow name="com.android.vending" cpu="0.3%" mem="44 MB" />
-              <SystemProcessRow name="com.google.android.gms" cpu="0.8%" mem="62 MB" />
-              <SystemProcessRow name="android.hardware.camera" cpu="0.2%" mem="18 MB" />
-              <SystemProcessRow name="surfaceflinger" cpu="2.1%" mem="34 MB" />
-            </View>
-          </>
-        )}
-      </ScrollView>
+      <View style={styles.filterRow}>
+        {FILTERS.map((f) => (
+          <FilterPill key={f.key} label={f.label} active={filter === f.key} onPress={() => setFilter(f.key)} />
+        ))}
+      </View>
+
+      {filtered.length === 0 ? (
+        <View style={styles.empty}>
+          <Ionicons name="list-outline" size={48} color={C.textMuted} />
+          <Text style={styles.emptyTitle}>No activity yet</Text>
+          <Text style={styles.emptySub}>Events from your Virtual Space will appear here</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(e) => e.id}
+          renderItem={({ item }) => <ActivityRow event={item} />}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          scrollEnabled
+          ItemSeparatorComponent={() => <View style={styles.sep} />}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  scroll: { paddingHorizontal: 18, paddingBottom: 120 },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginTop: 8, marginBottom: 16 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", paddingHorizontal: 18, marginTop: 8, marginBottom: 14 },
   title: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 26, color: C.text, letterSpacing: -0.5 },
   subtitle: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  statusBadge: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderColor: "rgba(0,230,118,0.3)", borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "rgba(0,230,118,0.06)" },
-  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
-  statusText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12 },
-  sectionTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 },
-  statsCard: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, padding: 16, marginBottom: 20 },
-  statsRow: { flexDirection: "row", alignItems: "flex-start" },
-  statItem: { flex: 1, gap: 4 },
-  statLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5 },
-  statValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 20, color: C.text },
-  statDivider: { width: 1, backgroundColor: C.cardBorder, marginHorizontal: 14, alignSelf: "stretch" },
-  miniBarTrack: { height: 4, backgroundColor: C.surfaceElevated, borderRadius: 2, overflow: "hidden", marginTop: 4 },
-  miniBarFill: { height: 4, borderRadius: 2 },
-  processList: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, overflow: "hidden", marginBottom: 10 },
-  sep: { height: 1, backgroundColor: C.cardBorder, marginLeft: 66 },
-  processRow: { flexDirection: "row", alignItems: "flex-start", padding: 14, gap: 12 },
-  processIcon: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  processLetter: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 18 },
-  processInfo: { flex: 1, gap: 3 },
-  processTopRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  processLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.text, flex: 1 },
-  pidBadge: { backgroundColor: C.surfaceElevated, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: C.cardBorder },
-  pidText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 9, color: C.textSecondary },
-  processPkg: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
-  processMetrics: { flexDirection: "row", gap: 12, marginTop: 6 },
-  metricCol: { gap: 2, flex: 1 },
-  metricLabel: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 9, color: C.textMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-  metricValue: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 10, color: C.textSecondary },
-  stopBtn: { padding: 4, alignSelf: "center" },
-  offlineCard: { alignItems: "center", gap: 10, paddingVertical: 40, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, marginBottom: 16 },
-  offlineTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 16, color: C.textSecondary },
-  offlineSub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textMuted, textAlign: "center", paddingHorizontal: 30 },
-  emptyCard: { alignItems: "center", gap: 10, paddingVertical: 40, backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, marginBottom: 16 },
-  emptyTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 16, color: C.textSecondary },
-  emptySub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textMuted, textAlign: "center", paddingHorizontal: 30 },
-  sysTable: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.cardBorder, overflow: "hidden" },
-  sysHeader: { flexDirection: "row", paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: C.cardBorder, backgroundColor: C.surfaceElevated },
-  sysHeaderText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 10, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.5, width: 48, textAlign: "right" },
-  sysRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.04)" },
-  sysName: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, flex: 1 },
-  sysCpu: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 11, color: C.text, width: 48, textAlign: "right" },
-  sysMem: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 11, color: C.text, width: 48, textAlign: "right" },
+  clearBtn: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: C.card, borderWidth: 1, borderColor: C.cardBorder },
+  clearBtnText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.textSecondary },
+  liveCard: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    marginHorizontal: 18, marginBottom: 14,
+    backgroundColor: "rgba(0,230,118,0.06)", borderRadius: 14, borderWidth: 1, borderColor: "rgba(0,230,118,0.25)", padding: 14,
+  },
+  livePulse: { width: 9, height: 9, borderRadius: 4.5, backgroundColor: C.success },
+  liveText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 13, color: C.success, flex: 1 },
+  liveAvatars: { flexDirection: "row", gap: -4 },
+  liveAvatar: { width: 26, height: 26, borderRadius: 8, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  liveAvatarText: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 12 },
+  filterRow: { flexDirection: "row", gap: 8, paddingHorizontal: 18, marginBottom: 10 },
+  filterPill: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: C.cardBorder, backgroundColor: C.card },
+  filterPillActive: { borderColor: "rgba(0,212,255,0.4)", backgroundColor: C.accentGlow },
+  filterPillText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 12, color: C.textSecondary },
+  listContent: { paddingHorizontal: 18, paddingBottom: 120 },
+  sep: { height: 1, backgroundColor: C.cardBorder, marginLeft: 60 },
+  row: { flexDirection: "row", alignItems: "flex-start", paddingVertical: 13, gap: 12 },
+  rowDot: { width: 3, height: "100%", borderRadius: 2, position: "absolute", left: 0, top: 0, opacity: 0.6 },
+  rowIconWrap: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  rowContent: { flex: 1, gap: 5 },
+  rowMessage: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.text, lineHeight: 19 },
+  rowMeta: { flexDirection: "row", alignItems: "center", gap: 8 },
+  rowTypePill: { borderWidth: 1, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
+  rowTypeText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5 },
+  rowTime: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 40 },
+  emptyTitle: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 18, color: C.textSecondary },
+  emptySub: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textMuted, textAlign: "center", lineHeight: 20 },
 });

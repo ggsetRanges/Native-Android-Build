@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import {
-  View, Text, StyleSheet, ScrollView, Pressable, Platform, Switch, Alert,
+  View, Text, StyleSheet, ScrollView, Pressable, Platform, Switch, Modal,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -63,18 +63,15 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const { settings, setSettings, clones, totalStorageMb, spaceEnabled } = useSpace();
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const update = (patch: Partial<SpaceSettings>) => setSettings({ ...settings, ...patch });
 
-  const handleClearData = () => {
-    Alert.alert(
-      "Clear All Clone Data",
-      "This will permanently erase all storage data for every cloned app. Their accounts will be logged out.",
-      [
-        { text: "Cancel", style: "cancel" },
-        { text: "Clear All", style: "destructive", onPress: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning) },
-      ]
-    );
+  const handleClearData = () => setShowClearConfirm(true);
+
+  const confirmClearData = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    setShowClearConfirm(false);
   };
 
   const uniqueApps = [...new Map(clones.map((c) => [c.sourcePackage, c])).values()];
@@ -220,6 +217,28 @@ export default function SettingsScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <Modal visible={showClearConfirm} transparent animationType="fade" onRequestClose={() => setShowClearConfirm(false)}>
+        <View style={styles.confirmOverlay}>
+          <View style={styles.confirmBox}>
+            <View style={styles.confirmIconWrap}>
+              <Ionicons name="trash" size={26} color={C.danger} />
+            </View>
+            <Text style={styles.confirmTitle}>Clear All Clone Data?</Text>
+            <Text style={styles.confirmDesc}>
+              This will permanently erase all storage data for every cloned app. Their accounts will be logged out.
+            </Text>
+            <View style={styles.confirmActions}>
+              <Pressable style={styles.confirmCancel} onPress={() => setShowClearConfirm(false)}>
+                <Text style={styles.confirmCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable style={styles.confirmDelete} onPress={confirmClearData}>
+                <Text style={styles.confirmDeleteText}>Clear All</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -289,4 +308,14 @@ const styles = StyleSheet.create({
   howItWorksList: { gap: 10 },
   howItem: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   howItemText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, flex: 1, lineHeight: 18 },
+  confirmOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.78)", alignItems: "center", justifyContent: "center", paddingHorizontal: 28 },
+  confirmBox: { backgroundColor: C.surfaceElevated, borderRadius: 22, borderWidth: 1, borderColor: C.cardBorder, padding: 24, width: "100%", alignItems: "center", gap: 10 },
+  confirmIconWrap: { width: 56, height: 56, borderRadius: 18, backgroundColor: "rgba(255,71,87,0.12)", borderWidth: 1, borderColor: "rgba(255,71,87,0.25)", alignItems: "center", justifyContent: "center", marginBottom: 4 },
+  confirmTitle: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 18, color: C.text, textAlign: "center" },
+  confirmDesc: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textSecondary, textAlign: "center", lineHeight: 20, marginBottom: 6 },
+  confirmActions: { flexDirection: "row", gap: 10, width: "100%" },
+  confirmCancel: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderColor: C.cardBorder, backgroundColor: C.card },
+  confirmCancelText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15, color: C.textSecondary },
+  confirmDelete: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 14, borderRadius: 14, backgroundColor: C.danger },
+  confirmDeleteText: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 15, color: "#fff" },
 });

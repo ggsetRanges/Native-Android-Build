@@ -233,16 +233,6 @@ export function VMProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(interval);
   }, [spaceEnabled]);
 
-  const saveClones = useCallback((next: ClonedApp[]) => {
-    setClones(next);
-    AsyncStorage.setItem("vs_clones", JSON.stringify(next));
-  }, []);
-
-  const saveActivity = useCallback((next: ActivityEvent[]) => {
-    setActivityLog(next);
-    AsyncStorage.setItem("vs_activity", JSON.stringify(next.slice(0, 100)));
-  }, []);
-
   const addActivity = useCallback((type: ActivityType, message: string, appLabel?: string, appColor?: string) => {
     const event: ActivityEvent = { id: Crypto.randomUUID(), timestamp: Date.now(), type, message, appLabel, appColor };
     setActivityLog((prev) => {

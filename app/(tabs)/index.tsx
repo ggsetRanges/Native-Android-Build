@@ -572,8 +572,8 @@ function EngineOffState({ onStart, colors, isDark }: { onStart: () => void; colo
   const pulse = useSharedValue(1);
   useEffect(() => {
     pulse.value = withRepeat(withSequence(
-      withTiming(1.08, { duration: 1400, easing: Easing.inOut(Easing.sine) }),
-      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sine) })
+      withTiming(1.08, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
+      withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sin) })
     ), -1, true);
   }, []);
   const pulseStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
@@ -690,8 +690,16 @@ export default function SpaceScreen() {
         isDark={isDark}
         onClose={() => setShowDetail(false)}
         onLaunch={handleLaunch}
-        onStop={() => { if (selected) stopClone(selected.id); setShowDetail(false); }}
-        onRemove={() => { if (selected) removeClone(selected.id); setShowDetail(false); }}
+        onStop={() => {
+          const id = selected?.id;
+          setShowDetail(false);
+          if (id) stopClone(id);
+        }}
+        onRemove={() => {
+          const id = selected?.id;
+          setShowDetail(false);
+          if (id) removeClone(id);
+        }}
         onStealthToggle={() => { if (selected) toggleStealth(selected.id); }}
         spaceEnabled={spaceEnabled}
       />

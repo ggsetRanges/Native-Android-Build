@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "VirtuCam OS",
-    "slug": "virtucam-os",
+    "name": "VirtuCam",
+    "slug": "virtucam",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "virtucamos",
+    "scheme": "virtucam",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
@@ -15,10 +15,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.virtucamos"
+      "bundleIdentifier": "com.virtucam.app"
     },
     "android": {
-      "package": "com.virtucamos",
+      "package": "com.virtucam.app",
       "adaptiveIcon": {
         "backgroundColor": "#080b10",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

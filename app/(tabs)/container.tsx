@@ -165,6 +165,41 @@ export default function SettingsScreen() {
           )}
         </View>
 
+        <SectionHeader title="Root Access" />
+        <View style={styles.card}>
+          <ToggleRow
+            label="Enable Root Access"
+            description="Grant VirtuSpace elevated permissions. Required for system app cloning and deeper isolation."
+            value={settings.rootEnabled}
+            onChange={(v) => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              update({ rootEnabled: v, ...(!v ? { showSystemApps: false } : {}) });
+            }}
+            icon="skull-outline"
+            accentColor="#FF9800"
+          />
+          {settings.rootEnabled && (
+            <>
+              <View style={styles.divider} />
+              <View style={styles.rootWarning}>
+                <Ionicons name="warning-outline" size={13} color="#FF9800" />
+                <Text style={styles.rootWarningText}>
+                  Root access allows system-level operations but may void device warranty and reduce security. Use with caution.
+                </Text>
+              </View>
+              <View style={styles.divider} />
+              <ToggleRow
+                label="Show System Apps"
+                description="List system and core Android apps in the Clone catalog (not recommended)"
+                value={settings.showSystemApps}
+                onChange={(v) => update({ showSystemApps: v })}
+                icon="construct-outline"
+                accentColor="#FF9800"
+              />
+            </>
+          )}
+        </View>
+
         <SectionHeader title="Storage" />
         <View style={styles.card}>
           <View style={styles.storageSummary}>
@@ -204,7 +239,7 @@ export default function SettingsScreen() {
           <View style={styles.divider} />
           <InfoRow label="Multi-Account" value="Supported" highlight />
           <View style={styles.divider} />
-          <InfoRow label="Root Required" value="No" highlight />
+          <InfoRow label="Root Access" value={settings.rootEnabled ? "Enabled" : "Disabled"} highlight={settings.rootEnabled} />
         </View>
 
         <View style={styles.howItWorksCard}>
@@ -285,6 +320,8 @@ const styles = StyleSheet.create({
   lockTypePill: { flexDirection: "row", alignItems: "center", gap: 5, borderWidth: 1, borderColor: C.cardBorder, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: C.surfaceElevated },
   lockTypePillActive: { borderColor: "rgba(0,212,255,0.4)", backgroundColor: C.accentGlow },
   lockTypePillText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 11, color: C.textSecondary },
+  rootWarning: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 4 },
+  rootWarningText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: "#FF9800", flex: 1, lineHeight: 17 },
   storageSummary: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 14 },
   storageSummaryLeft: { gap: 2 },
   storageTotalValue: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 22, color: C.text },

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View, Text, StyleSheet, Pressable, Platform,
-  FlatList, TextInput, Modal, ScrollView,
+  TextInput, Modal, NativeModules, SectionList,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Constants from "expo-constants";
 import Animated, {
   useSharedValue, useAnimatedStyle,
   withTiming, withRepeat, withSequence, withSpring,
@@ -17,36 +18,96 @@ import * as Crypto from "expo-crypto";
 
 const C = Colors.dark;
 
+// ─── Types ────────────────────────────────────────────────────────────────────
+
 interface AppDef {
   packageName: string;
   label: string;
   category: string;
   color: string;
   icon: string;
+  isSystem?: boolean;
+  versionName?: string;
 }
 
-const APP_CATALOG: AppDef[] = [
-  { packageName: "com.whatsapp", label: "WhatsApp", category: "Messaging", color: "#25D366", icon: "chatbubbles-outline" },
-  { packageName: "com.instagram.android", label: "Instagram", category: "Social", color: "#E1306C", icon: "camera-outline" },
-  { packageName: "org.telegram.messenger", label: "Telegram", category: "Messaging", color: "#0088CC", icon: "paper-plane-outline" },
-  { packageName: "com.facebook.orca", label: "Messenger", category: "Messaging", color: "#0084FF", icon: "chatbubble-ellipses-outline" },
-  { packageName: "com.zhiliaoapp.musically", label: "TikTok", category: "Social", color: "#FF0050", icon: "musical-notes-outline" },
-  { packageName: "com.snapchat.android", label: "Snapchat", category: "Social", color: "#FFFC00", icon: "happy-outline" },
-  { packageName: "com.twitter.android", label: "X (Twitter)", category: "Social", color: "#1DA1F2", icon: "logo-twitter" },
-  { packageName: "com.discord", label: "Discord", category: "Communication", color: "#5865F2", icon: "headset-outline" },
-  { packageName: "jp.naver.line.android", label: "LINE", category: "Messaging", color: "#00B900", icon: "chatbubbles-outline" },
-  { packageName: "com.tencent.mm", label: "WeChat", category: "Messaging", color: "#07C160", icon: "chatbox-ellipses-outline" },
-  { packageName: "com.google.android.youtube", label: "YouTube", category: "Video", color: "#FF0000", icon: "logo-youtube" },
-  { packageName: "com.google.android.gm", label: "Gmail", category: "Productivity", color: "#EA4335", icon: "mail-outline" },
-  { packageName: "com.spotify.music", label: "Spotify", category: "Music", color: "#1DB954", icon: "musical-note-outline" },
-  { packageName: "com.netflix.mediaclient", label: "Netflix", category: "Video", color: "#E50914", icon: "film-outline" },
-  { packageName: "com.paypal.android.p2pmobile", label: "PayPal", category: "Finance", color: "#003087", icon: "card-outline" },
-  { packageName: "com.ubercab", label: "Uber", category: "Transport", color: "#000000", icon: "car-outline" },
-  { packageName: "com.linkedin.android", label: "LinkedIn", category: "Productivity", color: "#0A66C2", icon: "briefcase-outline" },
-  { packageName: "com.pinterest", label: "Pinterest", category: "Social", color: "#E60023", icon: "images-outline" },
-  { packageName: "com.reddit.frontpage", label: "Reddit", category: "Social", color: "#FF4500", icon: "logo-reddit" },
-  { packageName: "com.bereal.mobile", label: "BeReal", category: "Social", color: "#FFFFFF", icon: "camera-reverse-outline" },
+// ─── Fallback catalog (used in Expo Go / web preview) ─────────────────────────
+
+const POPULAR_APPS: AppDef[] = [
+  { packageName: "com.whatsapp", label: "WhatsApp", category: "Messaging", color: "#25D366", icon: "chatbubbles-outline", versionName: "2.24.6" },
+  { packageName: "com.instagram.android", label: "Instagram", category: "Social", color: "#E1306C", icon: "camera-outline", versionName: "320.0.0" },
+  { packageName: "org.telegram.messenger", label: "Telegram", category: "Messaging", color: "#0088CC", icon: "paper-plane-outline", versionName: "10.11.1" },
+  { packageName: "com.facebook.orca", label: "Messenger", category: "Messaging", color: "#0084FF", icon: "chatbubble-ellipses-outline", versionName: "432.0.0" },
+  { packageName: "com.zhiliaoapp.musically", label: "TikTok", category: "Social", color: "#FF0050", icon: "musical-notes-outline", versionName: "32.5.3" },
+  { packageName: "com.snapchat.android", label: "Snapchat", category: "Social", color: "#FFFC00", icon: "happy-outline", versionName: "12.81.0" },
+  { packageName: "com.twitter.android", label: "X (Twitter)", category: "Social", color: "#1DA1F2", icon: "logo-twitter", versionName: "10.32.0" },
+  { packageName: "com.discord", label: "Discord", category: "Communication", color: "#5865F2", icon: "headset-outline", versionName: "205.18" },
+  { packageName: "jp.naver.line.android", label: "LINE", category: "Messaging", color: "#00B900", icon: "chatbubbles-outline", versionName: "14.3.1" },
+  { packageName: "com.tencent.mm", label: "WeChat", category: "Messaging", color: "#07C160", icon: "chatbox-ellipses-outline", versionName: "8.0.43" },
+  { packageName: "com.google.android.youtube", label: "YouTube", category: "Video", color: "#FF0000", icon: "logo-youtube", versionName: "19.11.34" },
+  { packageName: "com.google.android.gm", label: "Gmail", category: "Productivity", color: "#EA4335", icon: "mail-outline", versionName: "2024.03.17" },
+  { packageName: "com.spotify.music", label: "Spotify", category: "Music", color: "#1DB954", icon: "musical-note-outline", versionName: "8.9.36" },
+  { packageName: "com.netflix.mediaclient", label: "Netflix", category: "Video", color: "#E50914", icon: "film-outline", versionName: "8.88.0" },
+  { packageName: "com.paypal.android.p2pmobile", label: "PayPal", category: "Finance", color: "#0070BA", icon: "card-outline", versionName: "8.62.0" },
+  { packageName: "com.ubercab", label: "Uber", category: "Transport", color: "#276EF1", icon: "car-outline", versionName: "4.482.10003" },
+  { packageName: "com.linkedin.android", label: "LinkedIn", category: "Productivity", color: "#0A66C2", icon: "briefcase-outline", versionName: "4.1.912" },
+  { packageName: "com.pinterest", label: "Pinterest", category: "Social", color: "#E60023", icon: "images-outline", versionName: "11.29.0" },
+  { packageName: "com.reddit.frontpage", label: "Reddit", category: "Social", color: "#FF4500", icon: "logo-reddit", versionName: "2024.13.0" },
+  { packageName: "com.bereal.mobile", label: "BeReal", category: "Social", color: "#ccc", icon: "camera-reverse-outline", versionName: "2.8.2" },
+  { packageName: "com.facebook.katana", label: "Facebook", category: "Social", color: "#1877F2", icon: "logo-facebook", versionName: "456.0.0" },
+  { packageName: "com.google.android.apps.maps", label: "Google Maps", category: "Navigation", color: "#4285F4", icon: "map-outline", versionName: "11.122.0" },
+  { packageName: "com.amazon.mShop.android.shopping", label: "Amazon", category: "Shopping", color: "#FF9900", icon: "storefront-outline", versionName: "25.14.0" },
+  { packageName: "com.google.android.apps.photos", label: "Google Photos", category: "Photos", color: "#EA4335", icon: "images-outline", versionName: "6.76.0" },
 ];
+
+const SYSTEM_APPS: AppDef[] = [
+  { packageName: "com.android.settings", label: "Settings", category: "System", color: "#78909C", icon: "settings-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.phone", label: "Phone", category: "System", color: "#4CAF50", icon: "call-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.mms", label: "Messages", category: "System", color: "#2196F3", icon: "chatbubble-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.camera2", label: "Camera", category: "System", color: "#FF5722", icon: "camera-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.google.android.apps.wellbeing", label: "Digital Wellbeing", category: "System", color: "#00BCD4", icon: "time-outline", isSystem: true, versionName: "1.6.0" },
+  { packageName: "com.android.contacts", label: "Contacts", category: "System", color: "#9C27B0", icon: "people-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.calendar", label: "Calendar", category: "System", color: "#F44336", icon: "calendar-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.calculator2", label: "Calculator", category: "System", color: "#607D8B", icon: "calculator-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.deskclock", label: "Clock", category: "System", color: "#FF9800", icon: "alarm-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.documentsui", label: "Files", category: "System", color: "#795548", icon: "folder-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.google.android.dialer", label: "Google Phone", category: "System", color: "#4CAF50", icon: "call-outline", isSystem: true, versionName: "114.0" },
+  { packageName: "com.google.android.inputmethod.latin", label: "Gboard", category: "System", color: "#4285F4", icon: "keypad-outline", isSystem: true, versionName: "13.7.08" },
+  { packageName: "com.android.systemui", label: "System UI", category: "System (core)", color: "#455A64", icon: "phone-portrait-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.android.launcher3", label: "Launcher", category: "System (core)", color: "#37474F", icon: "home-outline", isSystem: true, versionName: "14" },
+  { packageName: "com.google.android.gms", label: "Google Play Services", category: "System (core)", color: "#4285F4", icon: "logo-google", isSystem: true, versionName: "24.10.14" },
+];
+
+// ─── Detect environment ────────────────────────────────────────────────────────
+
+function isExpoGo(): boolean {
+  return (Constants.executionEnvironment as string) === "storeClient";
+}
+
+async function queryInstalledApps(): Promise<AppDef[] | null> {
+  if (Platform.OS !== "android") return null;
+  if (isExpoGo()) return null;
+  try {
+    // In a real Android build this would use a native module like:
+    // const { InstalledApps } = NativeModules;
+    // const apps = await InstalledApps.getApps({ includeSystem: false });
+    // return apps.map(a => ({ packageName: a.packageName, label: a.appName, ... }));
+    const { InstalledApps } = NativeModules;
+    if (!InstalledApps?.getApps) return null;
+    const raw = await InstalledApps.getApps({ includeSystem: false });
+    return raw.map((a: any) => ({
+      packageName: a.packageName,
+      label: a.appName ?? a.packageName,
+      category: "Installed",
+      color: a.color ?? "#607D8B",
+      icon: "apps-outline",
+      versionName: a.versionName,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+// ─── Account labels ────────────────────────────────────────────────────────────
 
 const ACCOUNT_LABELS = ["Personal", "Work", "Business", "Secondary", "Alt", "Backup", "Family", "Gaming"];
 
@@ -59,23 +120,63 @@ const CLONE_STAGE_LABELS: Record<CloneJob["stage"], string> = {
   failed: "Failed",
 };
 
-function AppRow({
-  app, cloneCount, onClone,
-}: {
-  app: AppDef; cloneCount: number; onClone: () => void;
-}) {
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
+function ScanningState() {
+  const dot1 = useSharedValue(0.3);
+  const dot2 = useSharedValue(0.3);
+  const dot3 = useSharedValue(0.3);
+  useEffect(() => {
+    const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
+    const run = async () => {
+      while (true) {
+        dot1.value = withTiming(1, { duration: 300 }); await delay(200);
+        dot2.value = withTiming(1, { duration: 300 }); await delay(200);
+        dot3.value = withTiming(1, { duration: 300 }); await delay(300);
+        dot1.value = withTiming(0.3, { duration: 300 });
+        dot2.value = withTiming(0.3, { duration: 300 });
+        dot3.value = withTiming(0.3, { duration: 300 });
+        await delay(400);
+      }
+    };
+    run();
+  }, []);
+  const s1 = useAnimatedStyle(() => ({ opacity: dot1.value }));
+  const s2 = useAnimatedStyle(() => ({ opacity: dot2.value }));
+  const s3 = useAnimatedStyle(() => ({ opacity: dot3.value }));
+  return (
+    <View style={styles.scanning}>
+      <View style={styles.scanningDots}>
+        <Animated.View style={[styles.scanningDot, s1]} />
+        <Animated.View style={[styles.scanningDot, s2]} />
+        <Animated.View style={[styles.scanningDot, s3]} />
+      </View>
+      <Text style={styles.scanningText}>Scanning device apps...</Text>
+    </View>
+  );
+}
+
+function AppRow({ app, cloneCount, onClone }: { app: AppDef; cloneCount: number; onClone: () => void }) {
   const scale = useSharedValue(1);
   const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
   return (
     <View style={styles.appRow}>
       <View style={[styles.appRowIcon, { backgroundColor: app.color + "20", borderColor: app.color + "40" }]}>
         <Ionicons name={app.icon as any} size={22} color={app.color} />
       </View>
       <View style={styles.appRowInfo}>
-        <Text style={styles.appRowLabel}>{app.label}</Text>
+        <View style={styles.appRowTitleRow}>
+          <Text style={styles.appRowLabel}>{app.label}</Text>
+          {app.isSystem && (
+            <View style={styles.systemPill}>
+              <Ionicons name="construct-outline" size={9} color="#FF9800" />
+              <Text style={styles.systemPillText}>System</Text>
+            </View>
+          )}
+        </View>
         <View style={styles.appRowMeta}>
           <Text style={styles.appRowCategory}>{app.category}</Text>
+          {app.versionName && <Text style={styles.appRowVersion}>v{app.versionName}</Text>}
           {cloneCount > 0 && (
             <>
               <Text style={styles.appRowDot}>·</Text>
@@ -102,14 +203,9 @@ function AppRow({
   );
 }
 
-function CloneProgressSheet({
-  job, visible, onDone,
-}: {
-  job: CloneJob | null; visible: boolean; onDone: () => void;
-}) {
+function CloneProgressSheet({ job, visible, onDone }: { job: CloneJob | null; visible: boolean; onDone: () => void }) {
   if (!job) return null;
   const isDone = job.stage === "done";
-
   const shimmer = useSharedValue(0);
   useEffect(() => {
     if (!isDone) {
@@ -119,10 +215,8 @@ function CloneProgressSheet({
     }
   }, [isDone]);
   const shimStyle = useAnimatedStyle(() => ({ opacity: 0.6 + shimmer.value * 0.4 }));
-
   const stages: CloneJob["stage"][] = ["reading", "isolating", "account", "done"];
   const curIdx = stages.indexOf(job.stage);
-
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => {}}>
       <View style={styles.progressOverlay}>
@@ -132,7 +226,6 @@ function CloneProgressSheet({
             <Text style={styles.progressTitle}>{isDone ? "Clone Ready" : "Cloning App..."}</Text>
             <Text style={styles.progressSub}>{job.appLabel}</Text>
           </View>
-
           <View style={styles.progressStages}>
             {stages.map((s, i) => {
               const done = i < curIdx || isDone;
@@ -140,15 +233,10 @@ function CloneProgressSheet({
               return (
                 <View key={s} style={styles.progressStageRow}>
                   <View style={[styles.progressStageCircle, done && styles.progressStageCircleDone, active && styles.progressStageCircleActive]}>
-                    {done ? (
-                      <Ionicons name="checkmark" size={12} color={C.bg} />
-                    ) : active ? (
+                    {done ? <Ionicons name="checkmark" size={12} color={C.bg} /> : active ? (
                       <Animated.View style={[styles.progressStageActiveDot, shimStyle]} />
-                    ) : (
-                      <View style={styles.progressStageIdleDot} />
-                    )}
+                    ) : <View style={styles.progressStageIdleDot} />}
                   </View>
-                  {i < stages.length - 1 && <View style={[styles.progressStageLine, (done || isDone) && { backgroundColor: C.success }]} />}
                   <Text style={[styles.progressStageLabel, (done || isDone) && { color: C.success }, active && { color: C.accent }]}>
                     {CLONE_STAGE_LABELS[s]}
                   </Text>
@@ -156,11 +244,9 @@ function CloneProgressSheet({
               );
             })}
           </View>
-
           <View style={styles.progressBarTrack}>
-            <Animated.View style={[styles.progressBarFill, { width: `${isDone ? 100 : (curIdx / (stages.length - 1)) * 85}%` }]} />
+            <View style={[styles.progressBarFill, { width: `${isDone ? 100 : (curIdx / (stages.length - 1)) * 85}%` }]} />
           </View>
-
           {isDone && (
             <Pressable style={styles.progressDoneBtn} onPress={onDone}>
               <Text style={styles.progressDoneBtnText}>Go to Virtual Space</Text>
@@ -172,23 +258,15 @@ function CloneProgressSheet({
   );
 }
 
-function CloneConfigModal({
-  app, visible, onClose, onConfirm, existingCount,
-}: {
+function CloneConfigModal({ app, visible, onClose, onConfirm, existingCount }: {
   app: AppDef | null; visible: boolean; onClose: () => void;
-  onConfirm: (label: string, stealth: boolean) => void;
-  existingCount: number;
+  onConfirm: (label: string, stealth: boolean) => void; existingCount: number;
 }) {
   const [label, setLabel] = useState("");
   const [stealth, setStealth] = useState(false);
-
   useEffect(() => {
-    if (app) {
-      const idx = existingCount;
-      setLabel(ACCOUNT_LABELS[Math.min(idx, ACCOUNT_LABELS.length - 1)]);
-    }
+    if (app) setLabel(ACCOUNT_LABELS[Math.min(existingCount, ACCOUNT_LABELS.length - 1)]);
   }, [app, existingCount]);
-
   if (!app) return null;
 
   return (
@@ -196,15 +274,13 @@ function CloneConfigModal({
       <View style={styles.configOverlay}>
         <View style={styles.configSheet}>
           <View style={styles.progressSheetHandle} />
-
           <View style={styles.configHeader}>
             <View style={[styles.configAppIcon, { backgroundColor: app.color + "20", borderColor: app.color + "40" }]}>
               <Ionicons name={app.icon as any} size={28} color={app.color} />
             </View>
             <Text style={styles.configTitle}>Clone {app.label}</Text>
-            <Text style={styles.configSub}>This will create an isolated copy with its own storage and account</Text>
+            <Text style={styles.configSub}>Creates an isolated copy with its own storage, account, and session</Text>
           </View>
-
           <View style={styles.configSection}>
             <Text style={styles.configSectionLabel}>Account Label</Text>
             <TextInput
@@ -216,7 +292,6 @@ function CloneConfigModal({
               selectionColor={C.accent}
             />
           </View>
-
           <View style={styles.configSection}>
             <Text style={styles.configSectionLabel}>Quick Labels</Text>
             <View style={styles.labelChips}>
@@ -227,7 +302,6 @@ function CloneConfigModal({
               ))}
             </View>
           </View>
-
           <Pressable style={styles.stealthRow} onPress={() => setStealth(!stealth)}>
             <View style={styles.stealthRowLeft}>
               <View style={[styles.stealthIcon, stealth && { backgroundColor: C.accentGlow, borderColor: "rgba(0,212,255,0.3)" }]}>
@@ -242,13 +316,12 @@ function CloneConfigModal({
               <Ionicons name={stealth ? "checkmark" : "close"} size={13} color={stealth ? C.accent : C.textMuted} />
             </View>
           </Pressable>
-
           <View style={styles.configActions}>
             <Pressable style={styles.configCancelBtn} onPress={onClose}>
               <Text style={styles.configCancelText}>Cancel</Text>
             </Pressable>
             <Pressable
-              style={[styles.configConfirmBtn, { backgroundColor: app.color }]}
+              style={[styles.configConfirmBtn, { backgroundColor: app.color === "#ccc" ? C.accent : app.color }]}
               onPress={() => { if (label.trim()) onConfirm(label.trim(), stealth); }}
             >
               <Ionicons name="copy" size={15} color="#fff" />
@@ -261,19 +334,48 @@ function CloneConfigModal({
   );
 }
 
+// ─── Main Screen ──────────────────────────────────────────────────────────────
+
 export default function CloneScreen() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const { clones, addClone, cloneJob, setCloneJob } = useSpace();
+  const { clones, addClone, cloneJob, setCloneJob, settings } = useSpace();
+
   const [query, setQuery] = useState("");
   const [selectedApp, setSelectedApp] = useState<AppDef | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [showProgress, setShowProgress] = useState(false);
+  const [scanning, setScanning] = useState(true);
+  const [deviceApps, setDeviceApps] = useState<AppDef[] | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const filtered = APP_CATALOG.filter(
+  const isPreview = Platform.OS !== "android" || isExpoGo();
+  const showSystemApps = settings.rootEnabled && settings.showSystemApps;
+
+  // Scan for device apps on mount
+  useEffect(() => {
+    setScanning(true);
+    const scanDelay = setTimeout(async () => {
+      const real = await queryInstalledApps();
+      setDeviceApps(real);
+      setScanning(false);
+    }, isPreview ? 1200 : 300);
+    return () => clearTimeout(scanDelay);
+  }, []);
+
+  const userApps = deviceApps ?? POPULAR_APPS;
+
+  const filteredUser = userApps.filter(
     (a) => a.label.toLowerCase().includes(query.toLowerCase()) || a.category.toLowerCase().includes(query.toLowerCase())
   );
+  const filteredSystem = SYSTEM_APPS.filter(
+    (a) => a.label.toLowerCase().includes(query.toLowerCase()) || a.category.toLowerCase().includes(query.toLowerCase())
+  );
+
+  const sections = [
+    { title: `Installed Apps (${filteredUser.length})`, data: filteredUser, key: "user" },
+    ...(showSystemApps ? [{ title: `System Apps (${filteredSystem.length})`, data: filteredSystem, key: "system" }] : []),
+  ];
 
   const getCloneCount = (pkg: string) => clones.filter((c) => c.sourcePackage === pkg).length;
 
@@ -287,12 +389,10 @@ export default function CloneScreen() {
     if (!selectedApp) return;
     setShowConfig(false);
     setShowProgress(true);
-
     const stages: CloneJob["stage"][] = ["reading", "isolating", "account", "done"];
     let idx = 0;
     const jobId = Crypto.randomUUID();
     setCloneJob({ id: jobId, appLabel: selectedApp.label, progress: 0, stage: "reading" });
-
     timerRef.current = setInterval(() => {
       idx++;
       if (idx >= stages.length) {
@@ -305,7 +405,7 @@ export default function CloneScreen() {
           category: selectedApp.category,
           accountNum: existingCount + 1,
           accountLabel: label,
-          color: selectedApp.color,
+          color: selectedApp.color === "#ccc" ? "#888" : selectedApp.color,
           status: "idle",
           storageUsedMb: parseFloat((Math.random() * 20 + 5).toFixed(1)),
           createdAt: Date.now(),
@@ -323,18 +423,47 @@ export default function CloneScreen() {
 
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
+      {/* Header */}
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Clone App</Text>
-          <Text style={styles.subtitle}>Select an app to run a parallel isolated copy</Text>
+          <Text style={styles.subtitle}>
+            {isPreview ? "Preview mode · Popular apps shown" : "Apps installed on this device"}
+          </Text>
         </View>
+        {!settings.rootEnabled && (
+          <View style={styles.noRootBadge}>
+            <Ionicons name="lock-closed-outline" size={11} color={C.textMuted} />
+            <Text style={styles.noRootText}>No root</Text>
+          </View>
+        )}
+        {settings.rootEnabled && (
+          <View style={styles.rootBadge}>
+            <Ionicons name="skull-outline" size={11} color="#FF9800" />
+            <Text style={styles.rootBadgeText}>Root</Text>
+          </View>
+        )}
       </View>
 
-      <View style={styles.infoCard}>
-        <Ionicons name="information-circle-outline" size={14} color={C.accent} />
-        <Text style={styles.infoText}>Each clone is completely isolated — separate storage, account, and data. Run two WhatsApp accounts simultaneously.</Text>
-      </View>
+      {/* Preview banner */}
+      {isPreview && (
+        <View style={styles.previewBanner}>
+          <Ionicons name="phone-portrait-outline" size={14} color={C.accent} />
+          <Text style={styles.previewBannerText}>
+            Install on a real Android device to see your actual installed apps. Popular apps shown as preview.
+          </Text>
+        </View>
+      )}
 
+      {/* System apps banner when root enabled */}
+      {settings.rootEnabled && !settings.showSystemApps && (
+        <View style={styles.rootBanner}>
+          <Ionicons name="skull" size={13} color="#FF9800" />
+          <Text style={styles.rootBannerText}>Root access active. Enable "Show System Apps" in Settings to see system packages.</Text>
+        </View>
+      )}
+
+      {/* Search */}
       <View style={styles.searchWrap}>
         <Ionicons name="search-outline" size={15} color={C.textSecondary} style={styles.searchIcon} />
         <TextInput
@@ -352,27 +481,43 @@ export default function CloneScreen() {
         )}
       </View>
 
-      <FlatList
-        data={filtered}
-        keyExtractor={(a) => a.packageName}
-        renderItem={({ item }) => (
-          <AppRow
-            app={item}
-            cloneCount={getCloneCount(item.packageName)}
-            onClone={() => handleClonePress(item)}
-          />
-        )}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        scrollEnabled
-        ItemSeparatorComponent={() => <View style={styles.sep} />}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons name="search-outline" size={36} color={C.textMuted} />
-            <Text style={styles.emptyText}>No apps found</Text>
-          </View>
-        }
-      />
+      {/* Content */}
+      {scanning ? (
+        <ScanningState />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.packageName}
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionHeaderText}>{section.title}</Text>
+              {section.key === "system" && (
+                <View style={styles.sectionRootPill}>
+                  <Ionicons name="skull-outline" size={9} color="#FF9800" />
+                  <Text style={styles.sectionRootText}>Requires root</Text>
+                </View>
+              )}
+            </View>
+          )}
+          renderItem={({ item }) => (
+            <AppRow
+              app={item}
+              cloneCount={getCloneCount(item.packageName)}
+              onClone={() => handleClonePress(item)}
+            />
+          )}
+          ItemSeparatorComponent={() => <View style={styles.sep} />}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          stickySectionHeadersEnabled={false}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons name="search-outline" size={36} color={C.textMuted} />
+              <Text style={styles.emptyText}>No apps found</Text>
+            </View>
+          }
+        />
+      )}
 
       <CloneConfigModal
         app={selectedApp}
@@ -391,24 +536,44 @@ export default function CloneScreen() {
   );
 }
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  header: { paddingHorizontal: 18, marginTop: 8, marginBottom: 14 },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", paddingHorizontal: 18, marginTop: 8, marginBottom: 10 },
   title: { fontFamily: "SpaceGrotesk_700Bold", fontSize: 26, color: C.text, letterSpacing: -0.5 },
   subtitle: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, marginTop: 2 },
-  infoCard: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginHorizontal: 18, marginBottom: 14, backgroundColor: C.accentGlow, borderRadius: 12, borderWidth: 1, borderColor: "rgba(0,212,255,0.2)", padding: 12 },
-  infoText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 12, color: C.textSecondary, flex: 1, lineHeight: 18 },
-  searchWrap: { flexDirection: "row", alignItems: "center", marginHorizontal: 18, marginBottom: 10, backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.cardBorder, paddingHorizontal: 12, paddingVertical: 10 },
+  noRootBadge: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: C.cardBorder, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: C.card },
+  noRootText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 10, color: C.textMuted },
+  rootBadge: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: "rgba(255,152,0,0.4)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: "rgba(255,152,0,0.08)" },
+  rootBadgeText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 10, color: "#FF9800" },
+  previewBanner: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginHorizontal: 18, marginBottom: 10, backgroundColor: C.accentGlow, borderRadius: 12, borderWidth: 1, borderColor: "rgba(0,212,255,0.2)", padding: 11 },
+  previewBannerText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textSecondary, flex: 1, lineHeight: 17 },
+  rootBanner: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginHorizontal: 18, marginBottom: 10, backgroundColor: "rgba(255,152,0,0.07)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(255,152,0,0.25)", padding: 11 },
+  rootBannerText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: "#FF9800", flex: 1, lineHeight: 17 },
+  searchWrap: { flexDirection: "row", alignItems: "center", marginHorizontal: 18, marginBottom: 6, backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.cardBorder, paddingHorizontal: 12, paddingVertical: 10 },
   searchIcon: { marginRight: 8 },
   searchInput: { flex: 1, fontFamily: "SpaceGrotesk_400Regular", fontSize: 14, color: C.text },
-  listContent: { paddingHorizontal: 18, paddingBottom: 120 },
-  sep: { height: 1, backgroundColor: C.cardBorder, marginLeft: 70 },
-  appRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, gap: 12 },
-  appRowIcon: { width: 48, height: 48, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  appRowInfo: { flex: 1, gap: 4 },
-  appRowLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 15, color: C.text },
+  scanning: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14 },
+  scanningDots: { flexDirection: "row", gap: 8 },
+  scanningDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.accent },
+  scanningText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 13, color: C.textSecondary },
+  sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingTop: 16, paddingBottom: 8 },
+  sectionHeaderText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 11, color: C.textSecondary, textTransform: "uppercase", letterSpacing: 0.8 },
+  sectionRootPill: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "rgba(255,152,0,0.1)", borderRadius: 6, borderWidth: 1, borderColor: "rgba(255,152,0,0.3)", paddingHorizontal: 7, paddingVertical: 3 },
+  sectionRootText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 9, color: "#FF9800" },
+  listContent: { paddingBottom: 120 },
+  sep: { height: StyleSheet.hairlineWidth, backgroundColor: C.cardBorder, marginLeft: 82 },
+  appRow: { flexDirection: "row", alignItems: "center", paddingVertical: 11, paddingHorizontal: 18, gap: 12 },
+  appRowIcon: { width: 48, height: 48, borderRadius: 14, borderWidth: 1, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  appRowInfo: { flex: 1, gap: 3 },
+  appRowTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  appRowLabel: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 14, color: C.text },
+  systemPill: { flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: "rgba(255,152,0,0.1)", borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
+  systemPillText: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 9, color: "#FF9800" },
   appRowMeta: { flexDirection: "row", alignItems: "center", gap: 5 },
   appRowCategory: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
+  appRowVersion: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
   appRowDot: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 11, color: C.textMuted },
   cloneCountBadge: { borderWidth: 1, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
   cloneCountText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 9 },
@@ -429,7 +594,6 @@ const styles = StyleSheet.create({
   progressStageCircleActive: { borderColor: C.accent, backgroundColor: C.accentGlow },
   progressStageActiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.accent },
   progressStageIdleDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.textMuted },
-  progressStageLine: { display: "none" },
   progressStageLabel: { fontFamily: "SpaceGrotesk_500Medium", fontSize: 14, color: C.textMuted, flex: 1 },
   progressBarTrack: { height: 5, backgroundColor: C.card, borderRadius: 3, overflow: "hidden", marginBottom: 28 },
   progressBarFill: { height: 5, backgroundColor: C.accent, borderRadius: 3 },

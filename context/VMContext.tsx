@@ -37,6 +37,8 @@ export interface SpaceSettings {
   dataIsolation: boolean;
   notificationMirror: boolean;
   autoStart: boolean;
+  rootEnabled: boolean;
+  showSystemApps: boolean;
 }
 
 export type ActivityType = "launch" | "stop" | "notification" | "clone_add" | "clone_remove" | "space_start" | "space_stop" | "stealth";
@@ -153,6 +155,8 @@ const DEFAULT_SETTINGS: SpaceSettings = {
   dataIsolation: true,
   notificationMirror: true,
   autoStart: true,
+  rootEnabled: false,
+  showSystemApps: false,
 };
 
 const SEED_ACTIVITY: ActivityEvent[] = [

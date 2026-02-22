@@ -37,11 +37,21 @@ Exports:
 - `VMProvider` — wraps the app
 - `useSpace()` / `useVM()` — hook to access all context
 
+## Design System — macOS Tahoe 26
+
+The UI was fully refactored to match macOS Tahoe 26 aesthetics:
+- **Glass morphism**: BlurView panels with hairline `rgba` borders across all modals and overlays
+- **Color tokens**: `constants/colors.ts` exports `dark` and `light` palettes with full token coverage
+- **Theme system**: `context/ThemeContext.tsx` provides `useTheme()` hook with `day / system / night` mode, persisted to AsyncStorage
+- **Tab bar**: Floating pill-shaped BlurView tab bar with 26pt radius, positioned above safe area
+- **Typography**: Space Grotesk — display 28pt/–0.6 tracking, body 13–14pt, caption 10–11pt uppercase
+- **Theme toggle**: Segment control in Settings → Appearance (Day / Auto / Night)
+
 ## Packages
 
 - `@expo-google-fonts/space-grotesk` — Typography
 - `expo-crypto` — UUID generation
-- `expo-document-picker` — (installed, unused after refactor)
+- `expo-blur` — BlurView glass morphism surfaces
 
 ## Workflows
 

@@ -90,6 +90,7 @@ const DEFAULT_CLONES: ClonedApp[] = [
     status: "idle",
     storageUsedMb: 42.3,
     createdAt: Date.now() - 86400000 * 4,
+    lastOpened: Date.now() - 1000 * 60 * 22,
     stealthMode: false,
     notificationsEnabled: true,
   },
@@ -101,11 +102,14 @@ const DEFAULT_CLONES: ClonedApp[] = [
     accountNum: 2,
     accountLabel: "Work",
     color: "#25D366",
-    status: "idle",
+    status: "running",
     storageUsedMb: 18.7,
     createdAt: Date.now() - 86400000 * 2,
+    lastOpened: Date.now() - 1000 * 60 * 3,
     stealthMode: false,
     notificationsEnabled: true,
+    cpuUsage: 3.2,
+    memoryMb: 148,
   },
   {
     id: "clone-ig-1",
@@ -118,32 +122,74 @@ const DEFAULT_CLONES: ClonedApp[] = [
     status: "idle",
     storageUsedMb: 56.1,
     createdAt: Date.now() - 86400000 * 1,
+    lastOpened: Date.now() - 1000 * 60 * 47,
     stealthMode: true,
     notificationsEnabled: false,
+  },
+  {
+    id: "clone-tg-1",
+    sourcePackage: "org.telegram.messenger",
+    sourceLabel: "Telegram",
+    category: "Messaging",
+    accountNum: 1,
+    accountLabel: "Personal",
+    color: "#0088CC",
+    status: "running",
+    storageUsedMb: 31.4,
+    createdAt: Date.now() - 86400000 * 6,
+    lastOpened: Date.now() - 1000 * 60 * 1,
+    stealthMode: false,
+    notificationsEnabled: true,
+    cpuUsage: 1.8,
+    memoryMb: 112,
   },
 ];
 
 const DEFAULT_SETTINGS: SpaceSettings = {
-  virtualSpaceEnabled: false,
+  virtualSpaceEnabled: true,
   stealthMode: false,
   lockEnabled: false,
   lockType: "fingerprint",
   dataIsolation: true,
   notificationMirror: true,
-  autoStart: false,
+  autoStart: true,
 };
 
 const SEED_ACTIVITY: ActivityEvent[] = [
   {
-    id: "act-1",
-    timestamp: Date.now() - 1000 * 60 * 14,
+    id: "act-0",
+    timestamp: Date.now() - 1000 * 60 * 1,
     type: "launch",
-    message: "WhatsApp (Personal) opened in Virtual Space",
+    message: "Telegram (Personal) opened in Virtual Space",
+    appLabel: "Telegram",
+    appColor: "#0088CC",
+  },
+  {
+    id: "act-1",
+    timestamp: Date.now() - 1000 * 60 * 3,
+    type: "launch",
+    message: "WhatsApp (Work) opened in Virtual Space",
     appLabel: "WhatsApp",
     appColor: "#25D366",
   },
   {
     id: "act-2",
+    timestamp: Date.now() - 1000 * 60 * 14,
+    type: "notification",
+    message: "WhatsApp (Personal) — 3 new messages",
+    appLabel: "WhatsApp",
+    appColor: "#25D366",
+  },
+  {
+    id: "act-3",
+    timestamp: Date.now() - 1000 * 60 * 47,
+    type: "launch",
+    message: "Instagram (Personal) opened in Virtual Space",
+    appLabel: "Instagram",
+    appColor: "#E1306C",
+  },
+  {
+    id: "act-4",
     timestamp: Date.now() - 1000 * 60 * 62,
     type: "clone_add",
     message: "Instagram (Personal) cloned into Virtual Space",
@@ -151,7 +197,7 @@ const SEED_ACTIVITY: ActivityEvent[] = [
     appColor: "#E1306C",
   },
   {
-    id: "act-3",
+    id: "act-5",
     timestamp: Date.now() - 1000 * 60 * 60 * 5,
     type: "space_start",
     message: "Virtual Space engine started",
@@ -159,7 +205,7 @@ const SEED_ACTIVITY: ActivityEvent[] = [
 ];
 
 export function VMProvider({ children }: { children: ReactNode }) {
-  const [spaceEnabled, setSpaceEnabledState] = useState(false);
+  const [spaceEnabled, setSpaceEnabledState] = useState(true);
   const [clones, setClones] = useState<ClonedApp[]>(DEFAULT_CLONES);
   const [cloneJob, setCloneJobState] = useState<CloneJob | null>(null);
   const [settings, setSettingsState] = useState<SpaceSettings>(DEFAULT_SETTINGS);
@@ -169,7 +215,7 @@ export function VMProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     AsyncStorage.getItem("vs_clones").then((v) => { if (v) { try { setClones(JSON.parse(v)); } catch {} } });
     AsyncStorage.getItem("vs_settings").then((v) => { if (v) { try { setSettingsState(JSON.parse(v)); } catch {} } });
-    AsyncStorage.getItem("vs_enabled").then((v) => { if (v === "true") setSpaceEnabledState(true); });
+    AsyncStorage.getItem("vs_enabled").then((v) => { if (v === "false") setSpaceEnabledState(false); });
     AsyncStorage.getItem("vs_activity").then((v) => { if (v) { try { setActivityLog(JSON.parse(v)); } catch {} } });
   }, []);
 

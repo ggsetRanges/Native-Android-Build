@@ -276,52 +276,71 @@ function BootScreen({ clone, onReady }: { clone: ClonedApp; onReady: () => void 
 
 // ─── Virtual App Window ───────────────────────────────────────────────────────
 
+function FloatingSpaceBadge({ clone, onExit }: { clone: ClonedApp; onExit: () => void }) {
+  const insets = useSafeAreaInsets();
+  const topPad = Platform.OS === "web" ? 74 : insets.top + 10;
+  const [expanded, setExpanded] = useState(false);
+  const width = useSharedValue(36);
+  const opacity = useSharedValue(0.85);
+
+  // Auto-collapse after 3 seconds
+  const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const expand = () => {
+    setExpanded(true);
+    width.value = withSpring(160, { damping: 18 });
+    opacity.value = withTiming(1);
+    if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    collapseTimer.current = setTimeout(() => {
+      width.value = withSpring(36, { damping: 18 });
+      opacity.value = withTiming(0.75);
+      setExpanded(false);
+    }, 3000);
+  };
+
+  useEffect(() => {
+    // Show expanded briefly on first mount
+    setTimeout(expand, 400);
+    return () => { if (collapseTimer.current) clearTimeout(collapseTimer.current); };
+  }, []);
+
+  const badgeStyle = useAnimatedStyle(() => ({ width: width.value, opacity: opacity.value }));
+
+  return (
+    <Animated.View style={[styles.floatingBadge, { top: topPad }, badgeStyle]}>
+      <Pressable
+        style={styles.floatingBadgeInner}
+        onPress={() => { if (expanded) { onExit(); } else { expand(); } }}
+      >
+        <Ionicons name="shield-checkmark" size={14} color={C.accent} />
+        {expanded && (
+          <Text style={styles.floatingBadgeText} numberOfLines={1}>Exit Space</Text>
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 function VirtualAppWindow({ clone, onClose }: { clone: ClonedApp; onClose: () => void }) {
   const [booted, setBooted] = useState(false);
-  const insets = useSafeAreaInsets();
-  const topPad = Platform.OS === "web" ? 67 : insets.top;
-  const botPad = Platform.OS === "web" ? 34 : insets.bottom;
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={[styles.virtualWindow, { paddingTop: topPad }]}>
-        {/* VirtuSpace chrome bar */}
-        <View style={[styles.vsBar, { borderBottomColor: clone.color + "40" }]}>
-          <Pressable style={styles.vsBarBack} onPress={onClose}>
-            <Ionicons name="chevron-down" size={20} color={C.textSecondary} />
-          </Pressable>
-          <View style={styles.vsBarCenter}>
-            <View style={[styles.vsBarDot, { backgroundColor: clone.color }]} />
-            <Text style={styles.vsBarApp}>{clone.sourceLabel}</Text>
-            <View style={[styles.vsBarAccount, { borderColor: clone.color + "60" }]}>
-              <Text style={[styles.vsBarAccountText, { color: clone.color }]}>{clone.accountLabel}</Text>
-            </View>
-          </View>
-          <View style={styles.vsBarRight}>
-            <Ionicons name="shield-checkmark" size={14} color={C.accent} />
-          </View>
-        </View>
-
-        {/* App content */}
-        <View style={{ flex: 1 }}>
-          {!booted ? (
-            <BootScreen clone={clone} onReady={() => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); setBooted(true); }} />
-          ) : (
+      <View style={styles.virtualWindow}>
+        {!booted ? (
+          <BootScreen
+            clone={clone}
+            onReady={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              setBooted(true);
+            }}
+          />
+        ) : (
+          <>
             <SimApp clone={clone} />
-          )}
-        </View>
-
-        {/* Bottom bar */}
-        <View style={[styles.vsBottomBar, { paddingBottom: botPad + 8, borderTopColor: clone.color + "30" }]}>
-          <View style={styles.vsBottomInfo}>
-            <Ionicons name="lock-closed" size={11} color={C.textMuted} />
-            <Text style={styles.vsBottomText}>Running in isolated Virtual Space · Data cannot cross to main profile</Text>
-          </View>
-          <Pressable style={[styles.vsExitBtn, { borderColor: C.danger + "60" }]} onPress={onClose}>
-            <Ionicons name="exit-outline" size={14} color={C.danger} />
-            <Text style={styles.vsExitText}>Exit Space</Text>
-          </Pressable>
-        </View>
+            <FloatingSpaceBadge clone={clone} onExit={onClose} />
+          </>
+        )}
       </View>
     </Modal>
   );
@@ -691,21 +710,15 @@ const styles = StyleSheet.create({
   bootBadge: { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#111720", borderRadius: 8, borderWidth: 1, borderColor: "#1e2a35", paddingHorizontal: 8, paddingVertical: 5 },
   bootBadgeText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted },
 
-  // Virtual window chrome
+  // Virtual window — full screen, no chrome
   virtualWindow: { flex: 1, backgroundColor: "#080b10" },
-  vsBar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 1, backgroundColor: "#0d1117" },
-  vsBarBack: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  vsBarCenter: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  vsBarDot: { width: 7, height: 7, borderRadius: 3.5 },
-  vsBarApp: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 13, color: C.text },
-  vsBarAccount: { borderWidth: 1, borderRadius: 5, paddingHorizontal: 7, paddingVertical: 2 },
-  vsBarAccountText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 10 },
-  vsBarRight: { width: 36, alignItems: "center" },
-  vsBottomBar: { paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1, backgroundColor: "#0d1117", gap: 8 },
-  vsBottomInfo: { flexDirection: "row", alignItems: "center", gap: 6 },
-  vsBottomText: { fontFamily: "SpaceGrotesk_400Regular", fontSize: 10, color: C.textMuted, flex: 1 },
-  vsExitBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderWidth: 1, borderRadius: 12, paddingVertical: 11 },
-  vsExitText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 13, color: C.danger },
+  floatingBadge: {
+    position: "absolute", right: 14, height: 36, borderRadius: 18,
+    backgroundColor: "rgba(8,11,16,0.82)", borderWidth: 1, borderColor: "rgba(0,212,255,0.35)",
+    overflow: "hidden",
+  },
+  floatingBadgeInner: { flex: 1, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10 },
+  floatingBadgeText: { fontFamily: "SpaceGrotesk_600SemiBold", fontSize: 12, color: C.accent, flex: 1 },
 
   // Simulated app UI
   simContainer: { flex: 1 },
